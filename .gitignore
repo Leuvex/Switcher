@@ -9,7 +9,14 @@
 /benches/
 /tools/
 /docs/
-/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/build.yml
+!/.github/workflows/release.yml
+/packaging/*
+!/packaging/build.ps1
+!/packaging/setup.iss
 /benchmarks/
 /private/
 /tmp/
