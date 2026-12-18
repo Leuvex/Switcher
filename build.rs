@@ -1,8 +1,15 @@
+#[path = "src/desktop/catalog.rs"]
+mod catalog;
 #[path = "build/dictionary.rs"]
 mod dictionary;
 #[path = "src/lexicon.rs"]
 mod lexicon;
+
 fn main() {
+    println!("cargo:rerun-if-changed=locales");
+    println!("cargo:rerun-if-changed=src/desktop/catalog.rs");
+    let [ru, en] = catalog::bundled().expect("invalid bundled translations");
+    assert!(ru.code != en.code && ru.name != en.name);
     println!("cargo:rerun-if-changed=build.rs");
     dictionary::prepare().expect("cannot prepare dictionary");
     println!("cargo:rerun-if-changed=desktop.rc");

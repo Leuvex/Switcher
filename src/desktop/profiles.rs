@@ -2,28 +2,12 @@ use super::*;
 use switcher::migration::{self, Preview};
 
 const OPERATIONS: [(&str, &str, &str); 6] = [
-    (
-        "Создать резервную копию",
-        "Папка настроек",
-        "Новый файл .swbackup",
-    ),
-    (
-        "Восстановить копию",
-        "Файл .swbackup",
-        "Новая папка для восстановленных файлов",
-    ),
-    (
-        "Импортировать профиль Switcher",
-        "Папка исходного профиля",
-        "Новая папка для преобразованного профиля",
-    ),
-    (
-        "Добавить версию и активировать",
-        "Папка исходного профиля",
-        "Существующая папка хранилища",
-    ),
-    ("Вернуть предыдущую версию", "Папка хранилища", ""),
-    ("Открыть профиль до выхода", "Папка хранилища", ""),
+    ("profiles.backup", "profiles.settings", "profiles.new"),
+    ("profiles.restore", "profiles.file", "profiles.restored"),
+    ("profiles.import", "profiles.source", "profiles.converted"),
+    ("profiles.activate", "profiles.source", "profiles.existing"),
+    ("profiles.rollback", "profiles.store", ""),
+    ("profiles.open", "profiles.store", ""),
 ];
 
 pub(super) fn show(owner: HWND) {
@@ -38,7 +22,7 @@ pub(super) fn show(owner: HWND) {
         )
     };
     if result == -1 {
-        error("Не удалось открыть управление профилями.");
+        error(tr("profiles.failed"));
     }
 }
 fn select(h: HWND) -> Option<usize> {
@@ -79,7 +63,9 @@ fn apply(h: HWND, index: usize) -> io::Result<()> {
                 state.enabled = settings.enabled;
                 state.shared.set_profile(settings, rules);
                 let owner = unsafe { GetParent(h) };
-                for id in [140, 144, 145, 146, 163, 164, 165, 174, 176, 177, 178, 182] {
+                for id in [
+                    128, 140, 144, 145, 146, 163, 164, 165, 174, 176, 177, 178, 182,
+                ] {
                     unsafe {
                         EnableWindow(GetDlgItem(owner, id), 0);
                     }
@@ -110,8 +96,9 @@ fn dispatch(h: HWND, msg: u32, wp: usize) -> isize {
     // The controls are owned by this dialog. CB_ADDSTRING copies the temporary UTF-16 text.
     unsafe {
         if msg == WM_INITDIALOG {
+            i18n::captions(h, 103);
             for (name, _, _) in OPERATIONS {
-                SendDlgItemMessageW(h, 200, CB_ADDSTRING, 0, wide(name).as_ptr() as isize);
+                SendDlgItemMessageW(h, 200, CB_ADDSTRING, 0, wide(tr(name)).as_ptr() as isize);
             }
             SendDlgItemMessageW(h, 200, CB_SETCURSEL, 0, 0);
             for field in [202, 204, 206] {
@@ -129,8 +116,8 @@ fn dispatch(h: HWND, msg: u32, wp: usize) -> isize {
         let Some(index) = select(h) else { return 0 };
         if msg == WM_INITDIALOG || (id == 200 && wp >> 16 == CBN_SELCHANGE as usize) {
             let (_, source, dest) = OPERATIONS[index];
-            label(h, 201, source);
-            label(h, 203, dest);
+            label(h, 201, tr(source));
+            label(h, 203, tr(dest));
             if msg != WM_INITDIALOG {
                 for field in [202, 204, 206] {
                     label(h, field, "");
@@ -150,29 +137,19 @@ fn dispatch(h: HWND, msg: u32, wp: usize) -> isize {
                 h,
                 207,
                 match index {
-                    0 => {
-                        "Копию можно открыть только в этой учётной записи Windows. Сохраните её вне папки настроек."
-                    }
-                    1 => {
-                        "Файлы будут извлечены отдельно. Текущие настройки останутся без изменений."
-                    }
-                    3 => {
-                        "Перед активацией создаётся копия исходного профиля. Укажите файл вне хранилища и исходной папки."
-                    }
-                    4 => "Будут поменяны местами текущая и предыдущая версии в хранилище.",
-                    5 => {
-                        "Правила начнут действовать сразу. Для возврата к своим настройкам перезапустите Switcher."
-                    }
-                    _ => {
-                        "Используйте папку с settings.json или файлами правил. Исходные файлы сохранятся."
-                    }
+                    0 => tr("profiles.backup_hint"),
+                    1 => tr("profiles.restore_hint"),
+                    3 => tr("profiles.activate_hint"),
+                    4 => tr("profiles.rollback_hint"),
+                    5 => tr("profiles.open_hint"),
+                    _ => tr("profiles.import_hint"),
                 },
             );
         } else if id == IDOK {
             if index >= 3
                 && MessageBoxW(
                     h,
-                    wide(&format!("{}?", OPERATIONS[index].0)).as_ptr(),
+                    wide(&format!("{}?", tr(OPERATIONS[index].0))).as_ptr(),
                     w!("Switcher"),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                 ) != IDYES
@@ -181,21 +158,17 @@ fn dispatch(h: HWND, msg: u32, wp: usize) -> isize {
             }
             match apply(h, index) {
                 Ok(()) => {
-                    MessageBoxW(h, w!("Операция выполнена."), w!("Switcher"), MB_OK);
+                    MessageBoxW(h, wide(tr("profiles.done")).as_ptr(), w!("Switcher"), MB_OK);
                     EndDialog(h, 1);
                 }
                 Err(err) => label(
                     h,
                     207,
                     match err.kind() {
-                        io::ErrorKind::AlreadyExists => {
-                            "Файл или папка уже существует. Укажите новое имя."
-                        }
-                        io::ErrorKind::InvalidInput => "Укажите полные пути в каждом поле.",
-                        io::ErrorKind::PermissionDenied => "Нет доступа к файлу или папке.",
-                        _ => {
-                            "Не удалось выполнить операцию. Проверьте пути, формат и целостность профиля."
-                        }
+                        io::ErrorKind::AlreadyExists => tr("profiles.exists"),
+                        io::ErrorKind::InvalidInput => tr("profiles.path"),
+                        io::ErrorKind::PermissionDenied => tr("profiles.access"),
+                        _ => tr("profiles.invalid"),
                     },
                 ),
             }

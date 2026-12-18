@@ -1,7 +1,9 @@
 use super::*;
 use switcher::{rules::Rules, settings::Settings};
-#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Preferences {
+    #[serde(default = "legacy_language")]
+    pub ui_language: String,
     pub disabled: bool,
     #[serde(default)]
     pub shortcut: usize,
@@ -20,6 +22,27 @@ pub(super) struct Preferences {
     removed_defaults: Vec<String>,
     rules: [Vec<String>; 3],
 }
+fn legacy_language() -> String {
+    "ru-RU".to_owned()
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            disabled: false,
+            shortcut: 0,
+            beep: false,
+            sounds: Default::default(),
+            devops: false,
+            fallback: false,
+            limits: None,
+            apps: Vec::new(),
+            removed_defaults: Vec::new(),
+            rules: Default::default(),
+            ui_language: "auto".into(),
+        }
+    }
+}
 impl Preferences {
     pub fn load(dir: &std::path::Path) -> io::Result<Self> {
         let path = dir.join("preferences.json");
@@ -30,7 +53,13 @@ impl Preferences {
         }
         match fs::read(path) {
             Ok(data) => Ok(serde_json::from_slice(&data)?),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let mut prefs = Self::default();
+                if dir.join("preview.json").try_exists()? {
+                    prefs.ui_language = legacy_language();
+                }
+                Ok(prefs)
+            }
             Err(e) => Err(e),
         }
     }
@@ -171,9 +200,67 @@ fn list(h: HWND, id: i32, rows: &[String]) {
     }
 }
 impl State {
-    pub(super) fn init_pages(&self, h: HWND) {
+    pub(super) fn change_language(&mut self, h: HWND) -> bool {
+        let Some(current) = self.prefs.as_ref() else {
+            return false;
+        };
+        let index = unsafe { SendDlgItemMessageW(h, 128, CB_GETCURSEL, 0, 0) };
+        let Some(code) = i18n::choice(index as usize) else {
+            return false;
+        };
+        if current.ui_language == code {
+            return false;
+        }
+        let mut next = current.clone();
+        next.ui_language = code.into();
+        if next
+            .save(&self.path.with_file_name("preferences.json"), current)
+            .is_err()
+        {
+            i18n::fill(h, &current.ui_language);
+            label(h, 113, tr("errors.save"));
+            return false;
+        }
+        self.prefs = Some(next);
+        i18n::select(code);
         unsafe {
-            for (i, name) in ["Основное", "Приложения", "Обучение"].iter().enumerate()
+            let app = SendDlgItemMessageW(h, 161, LB_GETCURSEL, 0, 0);
+            let rule = learning::selected(h);
+            let scroll = [161, 172].map(|id| SendDlgItemMessageW(h, id, LB_GETTOPINDEX, 0, 0));
+            self.translate(h);
+            self.refresh_lists(h);
+            if app >= 0 {
+                SendDlgItemMessageW(h, 161, LB_SETCURSEL, app as usize, 0);
+            }
+            if let Some((kind, index)) = rule {
+                let count = SendDlgItemMessageW(h, 172, LB_GETCOUNT, 0, 0);
+                for row in 0..count {
+                    if SendDlgItemMessageW(h, 172, LB_GETITEMDATA, row as usize, 0)
+                        == (1 + kind + 3 * index) as isize
+                    {
+                        SendDlgItemMessageW(h, 172, LB_SETCURSEL, row as usize, 0);
+                        break;
+                    }
+                }
+            }
+            for (id, top) in [161, 172].into_iter().zip(scroll) {
+                SendDlgItemMessageW(h, id, LB_SETTOPINDEX, top as usize, 0);
+            }
+        }
+        self.selection(h);
+        true
+    }
+    fn translate(&self, h: HWND) {
+        i18n::captions(h, 102);
+        unsafe {
+            let tab_count = SendDlgItemMessageW(h, 150, TCM_GETITEMCOUNT, 0, 0) as usize;
+            for (i, name) in [
+                tr("tabs.general"),
+                tr("tabs.applications"),
+                tr("tabs.learning"),
+            ]
+            .iter()
+            .enumerate()
             {
                 let mut text = wide(name);
                 let item = TCITEMW {
@@ -184,11 +271,38 @@ impl State {
                 SendDlgItemMessageW(
                     h,
                     150,
-                    TCM_INSERTITEMW,
+                    if i < tab_count {
+                        TCM_SETITEMW
+                    } else {
+                        TCM_INSERTITEMW
+                    },
                     i,
                     (&item as *const TCITEMW) as isize,
                 );
             }
+
+            let filter = kind(h);
+            SendDlgItemMessageW(h, 171, CB_RESETCONTENT, 0, 0);
+            for item in [
+                tr("rules.personal"),
+                tr("rules.replacements"),
+                tr("rules.rejections"),
+                tr("rules.mine"),
+                tr("rules.builtins"),
+            ] {
+                SendDlgItemMessageW(h, 171, CB_ADDSTRING, 0, wide(item).as_ptr() as isize);
+            }
+            SendDlgItemMessageW(h, 171, CB_SETCURSEL, filter, 0);
+
+            if let Some(prefs) = &self.prefs {
+                i18n::fill(h, &prefs.ui_language);
+                self.binding.fill(h, prefs.shortcut);
+            }
+        }
+    }
+    pub(super) fn init_pages(&self, h: HWND) {
+        self.translate(h);
+        unsafe {
             for id in [145, 146] {
                 for n in 1..=64 {
                     SendDlgItemMessageW(
@@ -201,16 +315,6 @@ impl State {
                 }
                 EnableWindow(GetDlgItem(h, id), self.prefs.is_some().into());
             }
-            for item in [
-                "Личные слова",
-                "Автозамены",
-                "Отклонённые замены",
-                "Всё моё",
-                "Встроенные списки",
-            ] {
-                SendDlgItemMessageW(h, 171, CB_ADDSTRING, 0, wide(item).as_ptr() as isize);
-            }
-            SendDlgItemMessageW(h, 171, CB_SETCURSEL, 0, 0);
             SendDlgItemMessageW(h, 182, CB_LIMITTEXT, 128, 0);
             SendDlgItemMessageW(h, 163, CB_LIMITTEXT, 128, 0);
             for id in [174, 176] {
@@ -232,7 +336,7 @@ impl State {
                 fill_apps(h, if index == 1 { 163 } else { 182 });
             }
             SendDlgItemMessageW(h, 150, TCM_SETCURSEL, index, 0);
-            for id in (120..=126)
+            for id in (120..=128)
                 .chain([130, 133, 134, 135])
                 .chain(136..=149)
                 .chain(160..=165)
@@ -249,7 +353,7 @@ impl State {
                 let visible = page == index
                     && !(matches!(id, 175 | 176) && kind(h) == 0)
                     && !(id == 126 && self.profile.is_some())
-                    && (!matches!(id, 134 | 136..=138) || self.prefs.is_some());
+                    && (!matches!(id, 127 | 128 | 134 | 136..=138) || self.prefs.is_some());
                 ShowWindow(GetDlgItem(h, id), if visible { SW_SHOWNA } else { SW_HIDE });
             }
         }
@@ -262,7 +366,7 @@ impl State {
             Settings::guard_defaults()
                 .excluded_processes
                 .into_iter()
-                .map(|app| format!("{app}   (защищено)")),
+                .map(|app| tr("apps.protected").replace("{app}", &app)),
         );
         list(h, 161, &apps);
         self.refresh_rules(h);
@@ -339,7 +443,7 @@ impl State {
                 let name = text.strip_suffix(".exe").unwrap_or(&text).trim();
                 if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
                 {
-                    return warn("Укажите имя процесса без пути.");
+                    return warn(tr("apps.name"));
                 }
                 if Settings::protected_process(name)
                     || next
@@ -347,7 +451,7 @@ impl State {
                         .iter()
                         .any(|x| x.to_lowercase() == name)
                 {
-                    return warn("Программа уже есть в списке.");
+                    return warn(tr("apps.duplicate"));
                 }
                 next.apps.push(name.to_owned());
             }
@@ -388,11 +492,11 @@ impl State {
                         })
                 };
                 if !word(&from) || k != 0 && !word(&to) {
-                    return warn("Введите слово из русских или английских букв.");
+                    return warn(tr("rules.letters"));
                 }
                 let key = switcher::norm(&from);
                 if k != 0 && key == switcher::norm(&to) {
-                    return warn("Слово и замена совпадают.");
+                    return warn(tr("rules.identical"));
                 }
                 let name = value(h, 182).trim().to_lowercase();
                 let app = name.strip_suffix(".exe").unwrap_or(&name).trim();
@@ -400,7 +504,7 @@ impl State {
                     && (app.is_empty()
                         || app.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '@']))
                 {
-                    return warn("Укажите имя программы без пути.");
+                    return warn(tr("rules.name"));
                 }
                 let mut row = if k == 0 {
                     from
@@ -420,7 +524,7 @@ impl State {
                         .iter()
                         .any(|s| switcher::norm(s) == switcher::norm(&row))
                 {
-                    return warn("Такое правило для этой программы уже есть.");
+                    return warn(tr("rules.duplicate"));
                 }
                 next.rules[k].push(row);
             }
@@ -431,7 +535,7 @@ impl State {
             .is_err()
         {
             self.sync(h);
-            return warn("Не удалось сохранить настройки. Проверьте права на запись.");
+            return warn(tr("errors.save"));
         }
         if id == 186 {
             self.rejections = Default::default();

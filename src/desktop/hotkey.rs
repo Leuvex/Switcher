@@ -12,7 +12,7 @@ const CHOICES: [&str; 9] = [
     "Ctrl+F8",
     "Ctrl+F9",
     "Alt+F9",
-    "Отключена",
+    "hotkey.disabled",
 ];
 const FIRST: i32 = 512;
 
@@ -24,7 +24,13 @@ pub(super) struct Binding {
 impl Binding {
     pub(super) fn fill(&self, h: HWND, selection: usize) {
         unsafe {
-            for name in CHOICES {
+            SendDlgItemMessageW(h, 137, CB_RESETCONTENT, 0, 0);
+            for (index, name) in CHOICES.into_iter().enumerate() {
+                let name = if index + 1 == CHOICES.len() {
+                    tr(name)
+                } else {
+                    name
+                };
                 SendDlgItemMessageW(h, 137, CB_ADDSTRING, 0, wide(name).as_ptr() as isize);
             }
             SendDlgItemMessageW(h, 137, CB_SETCURSEL, selection.min(CHOICES.len() - 1), 0);
@@ -90,11 +96,7 @@ impl State {
         if !self.active() {
             self.binding.clear(h);
         } else if !self.binding.bind(h, prefs.shortcut) {
-            label(
-                h,
-                113,
-                "Горячая клавиша занята. Выберите другую в настройках.",
-            );
+            label(h, 113, tr("hotkey.busy"));
         }
     }
     pub(super) fn change_binding(&mut self, h: HWND) {
@@ -107,14 +109,14 @@ impl State {
         let mut next = prefs.clone();
         next.shortcut = index;
         let warning = if !self.binding.bind(h, index) {
-            "Горячая клавиша занята. Выберите другую."
+            tr("hotkey.unavailable")
         } else if next
             .save(&self.path.with_file_name("preferences.json"), prefs)
             .is_err()
         {
             self.binding.clear(h);
             self.sync_binding(h);
-            "Не удалось сохранить горячую клавишу."
+            tr("hotkey.save")
         } else {
             self.prefs = Some(next);
             self.sync(h);

@@ -1,5 +1,8 @@
 use watch::Options;
 mod backup;
+mod catalog;
+mod i18n;
+use i18n::tr;
 mod hotkey;
 mod learning;
 mod preferences;
@@ -39,7 +42,25 @@ const OPEN: i32 = 132;
 const PAUSE: i32 = 130;
 const EXIT: i32 = 131;
 const HOUR: i32 = 133;
-const TITLE: &str = "Switcher — настройки";
+const WINDOW_MARKER: windows_sys::core::PCWSTR = w!("SwitcherRust.SettingsWindow");
+
+fn settings_window() -> HWND {
+    unsafe extern "system" fn find(h: HWND, data: LPARAM) -> i32 {
+        // EnumWindows runs synchronously; data points to the caller's result slot.
+        unsafe {
+            if GetPropW(h, WINDOW_MARKER) == h {
+                *(data as *mut HWND) = h;
+                return 0;
+            }
+        }
+        1
+    }
+    let mut result: HWND = null_mut();
+    unsafe {
+        EnumWindows(Some(find), (&raw mut result) as isize);
+    }
+    result
+}
 const PROGRAM_DIR: i32 = 191;
 const SETTINGS_DIR: i32 = 192;
 const RESTART: i32 = 193;
@@ -148,6 +169,9 @@ fn icon(hwnd: HWND, cmd: u32, tip: &str, paused: bool) -> bool {
     for (dest, c) in tooltip[..127].iter_mut().zip(tip.encode_utf16()) {
         *dest = c;
     }
+    if (0xd800..=0xdbff).contains(&tooltip[126]) {
+        tooltip[126] = 0;
+    }
     let item = NOTIFYICONDATAW {
         szTip: tooltip,
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -163,10 +187,8 @@ fn icon(hwnd: HWND, cmd: u32, tip: &str, paused: bool) -> bool {
 fn conflict_message(running: Option<bool>) -> Option<&'static str> {
     match running {
         Some(false) => None,
-        Some(true) => Some("Исправления приостановлены. Закройте другую версию Switcher."),
-        None => Some(
-            "Исправления приостановлены. Не удалось проверить, запущена ли другая версия Switcher.",
-        ),
+        Some(true) => Some("status.conflict"),
+        None => Some("status.unknown"),
     }
 }
 
@@ -188,11 +210,7 @@ impl State {
         if self.system.as_ref().is_some_and(system::Session::finished) {
             self.system = None;
             self.sync(h);
-            label(
-                h,
-                113,
-                "Обработчик ввода остановлен. Перезапустите Switcher.",
-            );
+            label(h, 113, tr("status.stopped"));
         }
         if let Some(profile) = self.profile.as_mut()
             && let Some(result) = profile.refresh(&self.path, now)
@@ -216,10 +234,14 @@ impl State {
         }
     }
     fn sync(&mut self, h: HWND) {
-        let paused = self.until.is_some();
         if let Some(session) = &self.system {
             session.update(self.active());
         }
+        self.display(h);
+        self.sync_binding(h);
+    }
+    fn display(&mut self, h: HWND) {
+        let paused = self.until.is_some();
         unsafe {
             EnableWindow(GetDlgItem(h, 149), self.prefs.is_some().into());
             CheckDlgButton(h, 149, self.prefs.as_ref().is_some_and(|p| p.devops).into());
@@ -240,29 +262,29 @@ impl State {
             EnableWindow(GetDlgItem(h, 142), paused.into());
         }
         let status = if self.system.is_none() {
-            "Не удалось запустить обработчик ввода. Закройте другие экземпляры Switcher.".into()
+            tr("status.handler").into()
         } else if self.enabled
             && let Some(message) = self.conflict
         {
-            message.into()
+            tr(message).into()
         } else if paused {
-            format!("Проверка приостановлена до {}.", self.clock)
+            tr("status.paused").replace("{time}", &self.clock)
         } else if self.profile.as_ref().is_some_and(|p| p.warning()) {
-            "Не удалось обновить профиль. Используется прежняя версия.".into()
+            tr("status.refresh").into()
         } else if !self.enabled && self.prefs.is_some() {
-            "Switcher выключен.".into()
+            tr("status.disabled").into()
         } else if !self.enabled {
-            "В этом профиле проверка отключена.".into()
+            tr("status.profile_off").into()
         } else if self.watch.is_none() {
-            "Профиль открыт для чтения.".into()
+            tr("status.read_only").into()
         } else if self.watch.as_ref().is_some_and(|watch| watch.warning) {
-            "Проверьте preview.json. Настройки в окне сохранены в памяти.".into()
+            tr("status.preview").into()
         } else if self.previous {
-            "Загружена предыдущая версия словаря.".into()
+            tr("status.previous").into()
         } else if self.options.deep && self.options.spelling {
-            "Сложные опечатки: возможны лишние замены.".into()
+            tr("status.deep").into()
         } else {
-            "Проверка текста включена.".into()
+            tr("status.active").into()
         };
         label(h, 113, &status);
         for (i, b) in self.options.controls().into_iter().enumerate() {
@@ -280,27 +302,22 @@ impl State {
             }
         }
         let tip = if !self.enabled || self.system.is_none() {
-            "Switcher: выключен".into()
+            tr("tray.off").into()
         } else if let Some(message) = self.conflict {
-            format!("Switcher: {message}")
+            format!("Switcher: {}", tr(message))
         } else if paused {
-            format!("Switcher: пауза до {}", self.clock)
+            tr("tray.until").replace("{time}", &self.clock)
         } else {
-            "Switcher: проверка текста".into()
+            tr("tray.active").into()
         };
         let paused = !self.active();
         self.installed =
             (self.installed && icon(h, NIM_MODIFY, &tip, paused)) || icon(h, NIM_ADD, &tip, paused);
         if !self.installed {
-            label(
-                h,
-                113,
-                "Значок трея недоступен. Для выхода нажмите «Выход».",
-            );
+            label(h, 113, tr("status.no_icon"));
         }
         unsafe {
             EnableWindow(GetDlgItem(h, 137), (self.enabled && !paused).into());
-            self.sync_binding(h);
             EnableWindow(GetDlgItem(h, IDCANCEL), self.installed.into());
         }
     }
@@ -311,7 +328,7 @@ impl State {
         self.until = None;
         if minutes != 0 {
             if unsafe { SetTimer(h, 1, minutes * 60_000, None) } == 0 {
-                label(h, 113, "Таймер недоступен. Проверка остаётся включённой.");
+                label(h, 113, tr("status.timer"));
                 return;
             }
             self.until = Some(Instant::now() + Duration::from_secs(minutes as u64 * 60));
@@ -354,13 +371,14 @@ impl State {
                     self.sync(h);
                     return;
                 };
-                if watch.save(&self.path, values).is_err() {
+                // A lone preview.json identifies an installation predating language selection.
+                let path = self.path.with_file_name("preferences.json");
+                if self.prefs.as_ref().is_some_and(|p| {
+                    p.ui_language == "auto" && !path.exists() && p.save(&path, p).is_err()
+                }) || watch.save(&self.path, values).is_err()
+                {
                     self.sync(h);
-                    label(
-                        h,
-                        113,
-                        "Изменение отменено. Проверьте preview.json и права на запись.",
-                    );
+                    label(h, 113, tr("status.cancelled"));
                     return;
                 }
                 self.options = values;
@@ -377,27 +395,37 @@ fn tray_menu(paused: bool, enabled: Option<bool>) -> HMENU {
         if menu.is_null() {
             return menu;
         }
-        AppendMenuW(menu, MF_STRING, OPEN as usize, w!("&Настройки…"));
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            OPEN as usize,
+            wide(tr("tray.settings")).as_ptr(),
+        );
         if let Some(on) = enabled {
             AppendMenuW(
                 menu,
                 if on { MF_CHECKED } else { MF_STRING },
                 140,
-                w!("&Включено"),
+                wide(tr("tray.enabled")).as_ptr(),
             );
         }
         if paused {
-            AppendMenuW(menu, MF_STRING, 142, w!("Возо&бновить"));
+            AppendMenuW(menu, MF_STRING, 142, wide(tr("tray.resume")).as_ptr());
         } else {
             let flags = if enabled == Some(false) {
                 MF_GRAYED
             } else {
                 MF_STRING
             };
-            AppendMenuW(menu, flags, PAUSE as usize, w!("&Пауза на 15 минут"));
+            AppendMenuW(menu, flags, PAUSE as usize, wide(tr("tray.pause")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, null_mut());
-        AppendMenuW(menu, MF_STRING, EXIT as usize, w!("В&ыход"));
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            EXIT as usize,
+            wide(tr("tray.exit")).as_ptr(),
+        );
         menu
     }
 }
@@ -411,19 +439,19 @@ fn tools_menu() -> HMENU {
             menu,
             MF_STRING,
             PROGRAM_DIR as usize,
-            w!("Открыть папку програ&ммы"),
+            wide(tr("tools.program")).as_ptr(),
         );
         AppendMenuW(
             menu,
             MF_STRING,
             SETTINGS_DIR as usize,
-            w!("Открыть папку нас&троек"),
+            wide(tr("tools.settings")).as_ptr(),
         );
         AppendMenuW(
             menu,
             MF_STRING,
             RESTART as usize,
-            w!("П&ерезапустить Switcher"),
+            wide(tr("tools.restart")).as_ptr(),
         );
         menu
     }
@@ -489,7 +517,7 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
                 return 1;
             }
         }
-        error("Не удалось открыть папку.");
+        error(tr("errors.folder"));
         return 1;
     }
     if msg == WM_COMMAND && wp == 138 {
@@ -507,9 +535,7 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
                 );
             }
             if result.is_err() {
-                error(
-                    "Не удалось изменить автозапуск. Проверьте ярлык Switcher в папке автозагрузки.",
-                );
+                error(tr("errors.startup"));
             }
         }
         return 1;
@@ -523,14 +549,12 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
         });
         match result {
             Some(Ok(Some(word))) => {
-                let question = wide(&format!(
-                    "Вы трижды отменили исправление слова «{word}». Добавить его в личные слова для всех программ?"
-                ));
+                let question = wide(&tr("rules.ask").replace("{word}", &word));
                 if unsafe {
                     MessageBoxW(
                         h,
                         question.as_ptr(),
-                        w!("Личные слова"),
+                        wide(tr("rules.personal")).as_ptr(),
                         MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                     )
                 } == IDYES
@@ -539,10 +563,10 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
                             .is_some_and(|s| s.confirm_word(h, &word).is_err())
                     })
                 {
-                    error("Не удалось сохранить личное слово.");
+                    error(tr("errors.word"));
                 }
             }
-            Some(Err(_)) => error("Замена отменена, но сохранить правило не удалось."),
+            Some(Err(_)) => error(tr("errors.rejection")),
             _ => (),
         }
     }
@@ -589,12 +613,11 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
         match msg {
             WM_INITDIALOG => {
                 unsafe {
+                    SetPropW(h, WINDOW_MARKER, h);
                     EnableThemeDialogTexture(h, ETDT_ENABLE | ETDT_USETABTEXTURE);
                 }
                 s.init_pages(h);
                 if s.prefs.is_some() {
-                    s.binding
-                        .fill(h, s.prefs.as_ref().map_or(0, |p| p.shortcut));
                     let state = startup::current();
                     unsafe {
                         EnableWindow(GetDlgItem(h, 138), state.is_ok().into());
@@ -630,6 +653,12 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
             }
             WM_COMMAND => {
                 let id = (wp & 0xffff) as i32;
+                if id == 128 && wp >> 16 == CBN_SELCHANGE as usize {
+                    if s.change_language(h) {
+                        s.display(h);
+                    }
+                    return 1;
+                }
                 if id == 137 && wp >> 16 == CBN_SELCHANGE as usize {
                     s.change_binding(h);
                     return 1;
@@ -698,29 +727,30 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
 }
 fn settings_dir() -> Result<PathBuf, &'static str> {
     if cfg!(feature = "portable") {
-        let exe = std::env::current_exe().map_err(|_| "Не удалось определить путь к программе.")?;
-        return Ok(exe
-            .parent()
-            .ok_or("Не найдена папка программы.")?
-            .join("Settings"));
+        let exe = std::env::current_exe().map_err(|_| tr("errors.exe"))?;
+        return Ok(exe.parent().ok_or(tr("errors.program"))?.join("Settings"));
     }
     Ok(
-        PathBuf::from(std::env::var_os("APPDATA").ok_or("Не найдена папка AppData.")?)
+        PathBuf::from(std::env::var_os("APPDATA").ok_or(tr("errors.appdata"))?)
             .join("Switcher-Rust"),
     )
 }
 
 fn start(store: Option<PathBuf>) -> Result<bool, String> {
     let settings = settings_dir()?;
+    let preferences = preferences::Preferences::load(&settings);
+    if let Ok(p) = &preferences {
+        i18n::select(&p.ui_language);
+    }
     let packages = settings.join("dictionaries");
     let mut engine = if packages
         .join("current")
         .try_exists()
-        .map_err(|_| "Нет доступа к словарям.")?
+        .map_err(|_| tr("errors.dictionaries"))?
     {
-        Engine::open(&packages).map_err(|_| "Не удалось проверить текущий и предыдущий словари.")?
+        Engine::open(&packages).map_err(|_| tr("errors.versions"))?
     } else {
-        Engine::bundled().map_err(|_| "Не удалось проверить встроенные словари.")?
+        Engine::bundled().map_err(|_| tr("errors.bundled"))?
     };
     let dir = store.clone().unwrap_or(settings);
     let path = if store.is_some() {
@@ -730,25 +760,22 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
     };
     let mut profile = None;
     let (watch, options) = if store.is_some() {
-        let (observer, settings, rules) = switcher::migration::ProfileWatch::open(&dir).map_err(
-            |_| "Не удалось открыть профиль. Проверьте путь и целостность выбранной версии.",
-        )?;
+        let (observer, settings, rules) =
+            switcher::migration::ProfileWatch::open(&dir).map_err(|_| tr("errors.profile"))?;
         profile = Some(observer);
         engine.settings = settings;
         engine.personal = rules;
         let options = flags(&engine.settings);
         (None, options)
     } else {
-        fs::create_dir_all(&dir)
-            .map_err(|_| "Не удалось создать папку настроек. Проверьте права на запись.")?;
+        fs::create_dir_all(&dir).map_err(|_| tr("errors.create"))?;
         let mut defaults = flags(&engine.settings);
         defaults.it = true;
         let (watch, options) = watch::Watch::open(&path, defaults);
         (Some(watch), options)
     };
     let prefs = if store.is_none() {
-        let prefs = preferences::Preferences::load(&dir)
-            .map_err(|_| "Не удалось прочитать preferences.json. Проверьте настройки Switcher.")?;
+        let prefs = preferences.map_err(|_| tr("errors.preferences"))?;
         prefs.apply(&mut engine, options);
         Some(prefs)
     } else {
@@ -763,10 +790,7 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
         sounds: prefs.as_ref().map(|p| p.sounds).unwrap_or_default().into(),
         engine: engine.into(),
     });
-    let system = Some(
-        system::Session::open(shared.clone())
-            .map_err(|_| "Не удалось запустить обработчик ввода.")?,
-    );
+    let system = Some(system::Session::open(shared.clone()).map_err(|_| tr("errors.handler"))?);
     STATE.set(Some(State {
         rejections: Default::default(),
         binding: Default::default(),
@@ -797,10 +821,7 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
         )
     };
     if h.is_null() {
-        return Err(format!(
-            "Не удалось открыть окно Switcher: {}",
-            io::Error::last_os_error()
-        ));
+        return Err(tr("errors.window").replace("{error}", &io::Error::last_os_error().to_string()));
     }
     let run = || {
         if STATE.with_borrow(|s| s.as_ref().is_some_and(|s| !s.installed)) {
@@ -813,7 +834,7 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
                 break if code == 0 && (m.wParam == 0 || m.wParam == RESTART as usize) {
                     Ok(m.wParam == RESTART as usize)
                 } else {
-                    Err("Ошибка обработки сообщений Windows.".into())
+                    Err(tr("errors.events").into())
                 };
             }
             unsafe {
@@ -827,6 +848,7 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
     let result = run();
     icon(h, NIM_DELETE, "", false);
     unsafe {
+        RemovePropW(h, WINDOW_MARKER);
         DestroyWindow(h);
     }
     STATE.set(None);
@@ -842,6 +864,7 @@ pub fn run() {
             &switcher::settings::Settings::guard_defaults(),
         ));
     }
+    i18n::select("auto");
     let store = match args.as_slice() {
         [] => None,
         [flag] if flag == "--system" => None,
@@ -850,7 +873,7 @@ pub fn run() {
             Some(PathBuf::from(path))
         }
         _ => {
-            error("Неизвестные параметры запуска.");
+            error(tr("errors.arguments"));
             return;
         }
     };
@@ -859,16 +882,16 @@ pub fn run() {
         let name = w!("Local\\SwitcherRust.Desktop");
         let lock = CreateMutexW(null_mut(), 0, name);
         if lock.is_null() {
-            error("Не удалось запустить Switcher.");
+            error(tr("errors.start"));
             return;
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if store.is_some() {
                 CloseHandle(lock);
-                error("Сначала завершите Switcher через меню трея, затем откройте профиль.");
+                error(tr("errors.running"));
                 return;
             }
-            let other = FindWindowW(null_mut(), wide(TITLE).as_ptr());
+            let other = settings_window();
             if !other.is_null() {
                 ShowWindow(other, SW_RESTORE);
                 SetForegroundWindow(other);
@@ -888,7 +911,7 @@ pub fn run() {
                     .and_then(|exe| std::process::Command::new(exe).args(args).spawn())
                     .is_err()
                 {
-                    error("Не удалось перезапустить Switcher. Откройте программу вручную.");
+                    error(tr("errors.restart"));
                 }
             }
             Ok(false) => (),

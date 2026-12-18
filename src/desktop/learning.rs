@@ -1,6 +1,6 @@
 use super::*;
 
-const TYPES: [&str; 3] = ["Слово", "Замена", "Отклонено"];
+const TYPES: [&str; 3] = ["rules.kind_word", "rules.kind_replace", "rules.kind_reject"];
 
 pub(super) fn selected(h: HWND) -> Option<(usize, usize)> {
     unsafe {
@@ -72,8 +72,16 @@ pub(super) fn render(
                 } else {
                     format!("{from} → {to}")
                 };
-                if !add(if keep { "Слово" } else { "Замена" }, &body, "Встроено", 0)
-                {
+                if !add(
+                    if keep {
+                        tr("rules.kind_word")
+                    } else {
+                        tr("rules.kind_replace")
+                    },
+                    &body,
+                    tr("rules.builtin"),
+                    0,
+                ) {
                     break;
                 }
             }
@@ -83,8 +91,10 @@ pub(super) fn render(
                     continue;
                 }
                 for (index, row) in rows.iter().enumerate() {
-                    let (body, scope) = row.rsplit_once(" @").unwrap_or((row, "Везде"));
-                    if !add(TYPES[kind], body, scope, 1 + kind + 3 * index) {
+                    let (body, scope) = row
+                        .rsplit_once(" @")
+                        .unwrap_or((row, tr("rules.everywhere")));
+                    if !add(tr(TYPES[kind]), body, scope, 1 + kind + 3 * index) {
                         break;
                     }
                 }
@@ -98,13 +108,13 @@ pub(super) fn render(
             h,
             190,
             if limited {
-                "Первые 500. Уточните поиск."
+                tr("rules.limit")
             } else if count == 0 {
-                "Нет совпадений"
+                tr("rules.empty")
             } else if filter == 4 {
-                "Встроенные правила доступны только для чтения."
+                tr("rules.read_only")
             } else {
-                "Выберите правило, чтобы изменить его и сохранить."
+                tr("rules.hint")
             },
         );
     }
@@ -114,10 +124,8 @@ pub(super) fn confirm_reset(h: HWND) -> bool {
     unsafe {
         MessageBoxW(
             h,
-            w!(
-                "Удалить все личные слова, автозамены и отклонённые замены во всех программах? Встроенные списки останутся."
-            ),
-            w!("Сбросить обучение?"),
+            wide(tr("rules.confirm")).as_ptr(),
+            wide(tr("rules.reset_title")).as_ptr(),
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
         ) == IDYES
     }

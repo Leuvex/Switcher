@@ -5,23 +5,35 @@ use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_MEMORY, SND_SY
 
 const CLIPS: [(&str, &[u8]); 8] = [
     (
-        "Бархат",
+        "sounds.velvet",
         include_bytes!("../../assets/sounds/01-Velvet.wav"),
     ),
-    ("Стекло", include_bytes!("../../assets/sounds/02-Glass.wav")),
     (
-        "Бамбук",
+        "sounds.glass",
+        include_bytes!("../../assets/sounds/02-Glass.wav"),
+    ),
+    (
+        "sounds.bamboo",
         include_bytes!("../../assets/sounds/03-Bamboo.wav"),
     ),
-    ("Капля", include_bytes!("../../assets/sounds/04-Drop.wav")),
     (
-        "Переключение",
+        "sounds.drop",
+        include_bytes!("../../assets/sounds/04-Drop.wav"),
+    ),
+    (
+        "sounds.switch",
         include_bytes!("../../assets/sounds/05-Switch.wav"),
     ),
-    ("Клавиша", include_bytes!("../../assets/sounds/06-Key.wav")),
-    ("Шёлк", include_bytes!("../../assets/sounds/07-Silk.wav")),
     (
-        "Импульс",
+        "sounds.key",
+        include_bytes!("../../assets/sounds/06-Key.wav"),
+    ),
+    (
+        "sounds.silk",
+        include_bytes!("../../assets/sounds/07-Silk.wav"),
+    ),
+    (
+        "sounds.pulse",
         include_bytes!("../../assets/sounds/08-Pulse.wav"),
     ),
 ];
@@ -110,7 +122,7 @@ pub(super) fn show(owner: HWND) {
         )
     } == -1
     {
-        error("Не удалось открыть настройки звука.");
+        error(tr("sounds.failed"));
     }
 }
 
@@ -152,11 +164,11 @@ fn refresh(h: HWND) {
         h,
         307,
         if ids.contains(&SYSTEM) {
-            "Громкость системного звука задаётся в Windows."
+            tr("sounds.system_hint")
         } else if !has_clip {
-            "Для обоих действий выбран режим без звука."
+            tr("sounds.silent_hint")
         } else if opts.volume == 0 {
-            "Увеличьте громкость, чтобы услышать сигнал."
+            tr("sounds.volume_hint")
         } else {
             ""
         },
@@ -167,6 +179,7 @@ fn dispatch_sound(h: HWND, msg: u32, wp: usize) -> isize {
     let id = (wp & 0xffff) as i32;
     unsafe {
         if msg == WM_INITDIALOG {
+            i18n::captions(h, 104);
             let Some((enabled, opts)) =
                 STATE.with_borrow(|s| s.as_ref()?.prefs.as_ref().map(|p| (p.beep, p.sounds)))
             else {
@@ -175,9 +188,9 @@ fn dispatch_sound(h: HWND, msg: u32, wp: usize) -> isize {
             };
             CheckDlgButton(h, 300, enabled.into());
             for (combo, selected) in [(301, opts.correction), (302, opts.layout)] {
-                for name in std::iter::once("Без звука")
-                    .chain(CLIPS.iter().map(|c| c.0))
-                    .chain(["Звук Windows"])
+                for name in std::iter::once(tr("sounds.silent"))
+                    .chain(CLIPS.iter().map(|c| tr(c.0)))
+                    .chain([tr("sounds.system")])
                 {
                     if SendDlgItemMessageW(h, combo, CB_ADDSTRING, 0, wide(name).as_ptr() as isize)
                         < 0
@@ -228,11 +241,7 @@ fn dispatch_sound(h: HWND, msg: u32, wp: usize) -> isize {
                     },
                     opts.volume,
                 ) {
-                    label(
-                        h,
-                        307,
-                        "Не удалось начать воспроизведение. Попробуйте ещё раз.",
-                    );
+                    label(h, 307, tr("sounds.play"));
                 }
             }
             IDOK => {
@@ -251,11 +260,7 @@ fn dispatch_sound(h: HWND, msg: u32, wp: usize) -> isize {
                     Some(())
                 });
                 if saved.is_none() {
-                    label(
-                        h,
-                        307,
-                        "Не удалось сохранить настройки. Проверьте права и изменения файла.",
-                    );
+                    label(h, 307, tr("sounds.save"));
                 } else {
                     CheckDlgButton(GetParent(h), 144, enabled.into());
                     EndDialog(h, 1);

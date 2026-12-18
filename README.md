@@ -4,13 +4,17 @@
 
 Switcher automatically switches between Russian and English keyboard layouts on Windows. It fixes words typed in the wrong layout and corrects typos as you type. It works offline.
 
+For example, if you type the keys for `hello` with the Russian layout active, Switcher corrects the word and asks Windows to switch to English. At the start of a sentence, the result is `Hello`.
+
+Here are a few corrections in the middle of a sentence:
+
 | Before | After |
 |---|---|
-| ghbdtn | привет |
-| руддщ | hello |
-| жызнь | жизнь |
-| ка кдела | как дела |
-| привет ,как | привет, как |
+| `recieve` | `receive` |
+| `examlpe` | `example` |
+| `adddress` | `address` |
+| `hELLO` | `Hello` |
+| `hello ,world` | `hello, world` |
 
 ## Features
 
@@ -27,7 +31,7 @@ Switcher supports Windows 10 (x86 and x64) and Windows 11 (x64).
 - **Setup** installs Switcher for your Windows account.
 - **Portable** runs without installation.
 
-Switcher runs in the background. Open settings from its icon in the system tray.
+Switcher runs in the background. Click its system tray icon to open settings. Choose **General → Interface language** to switch between English and Russian. You can also [add a translation](locales/README.md) without rebuilding Switcher.
 
 ## Privacy
 
@@ -42,6 +46,10 @@ cargo build --release --locked
 ```
 
 The build embeds the dictionaries in the executable.
+
+## Project guides
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Accessibility](ACCESSIBILITY.md)
 
 ## License
 
