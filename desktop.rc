@@ -1,0 +1,102 @@
+#pragma code_page(65001)
+#include <windows.h>
+201 ICON "assets/active.ico"
+202 ICON "assets/paused.ico"
+
+102 DIALOGEX 0, 0, 358, 310
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "Switcher — настройки"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+ CONTROL "", 150, "SysTabControl32", WS_TABSTOP | WS_CLIPSIBLINGS, 6, 6, 346, 262
+ CONTROL "&Включено", 140, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 37, 101, 14
+ CONTROL "Запускать при в&ходе в Windows", 138, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 132, 37, 204, 14
+ CONTROL "Автопереключение &раскладки (ghbdtn → привет)", 120, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 57, 221, 14
+ LTEXT "&Мин. букв:", 147, 244, 58, 54, 13
+ COMBOBOX 145, 300, 55, 36, 110, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ CONTROL "Автоисправление &опечаток (жызнь → жизнь)", 121, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 78, 221, 14
+ LTEXT "Мин. б&укв:", 148, 244, 79, 54, 13
+ COMBOBOX 146, 300, 76, 36, 110, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ CONTROL "При отказе сменить раскладку пробовать &Alt+Shift", 134, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 92, 316, 13
+ CONTROL "Ре&гистр: ПОжалуйста, пРИВЕТ, москва → Москва, сша → США", 123, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 106, 320, 13
+ CONTROL "&Заглавная буква в начале предложения", 124, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 120, 316, 13
+ CONTROL "Про&белы: ка кдела → как дела, привет ,как → привет, как", 122, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 135, 316, 13
+ CONTROL "Исправлять сло&жные опечатки", 125, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 152, 187, 14
+ CONTROL "Сохранять &IT-термины без изменений", 126, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 171, 187, 14
+ CONTROL "&Звук при замене", 144, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 212, 171, 124, 14
+ PUSHBUTTON "Настроить звуки…", 139, 212, 148, 124, 19
+ LTEXT "&Сменить раскладку слова или отменить замену:", 136, 20, 189, 212, 13
+ COMBOBOX 137, 237, 186, 99, 130, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ LTEXT "Пауза:", 141, 20, 214, 40, 14
+ PUSHBUTTON "&15 мин", 130, 62, 209, 60, 19
+ PUSHBUTTON "1 &час", 133, 128, 209, 58, 19
+ PUSHBUTTON "Во&зобновить", 142, 192, 209, 86, 19
+ PUSHBUTTON "&Ещё…", 135, 284, 209, 52, 19
+ CONTROL "Сохранять термины &DevOps", 149, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 235, 180, 14
+ PUSHBUTTON "&Профили…", 143, 212, 232, 124, 21
+ LTEXT "Добавьте программу, чтобы отключить в ней исправления. Удалите из списка, чтобы снова их разрешить. Защищённые исключения удалить нельзя.", 160, 20, 37, 315, 33
+ LISTBOX 161, 20, 72, 316, 113, WS_VSCROLL | WS_TABSTOP | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY
+ LTEXT "&Выберите открытую программу или введите имя процесса", 162, 20, 195, 300, 12
+ COMBOBOX 163, 20, 211, 164, 110, CBS_DROPDOWN | CBS_AUTOHSCROLL | CBS_SORT | WS_VSCROLL | WS_TABSTOP
+ PUSHBUTTON "&Добавить", 164, 190, 210, 70, 21
+ PUSHBUTTON "&Удалить", 165, 266, 210, 70, 21
+ LTEXT "Ф&ильтр:", 170, 20, 39, 36, 13
+ COMBOBOX 171, 58, 36, 115, 105, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ LTEXT "П&оиск:", 183, 181, 39, 34, 13
+ EDITTEXT 184, 217, 36, 119, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "Тип", 187, 22, 58, 68, 12
+ LTEXT "Правило", 188, 94, 58, 146, 12
+ LTEXT "Где", 189, 250, 58, 86, 12
+ LISTBOX 172, 20, 71, 316, 75, WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | LBS_USETABSTOPS | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY
+ LTEXT "&Слово", 173, 20, 150, 148, 13
+ EDITTEXT 174, 20, 164, 146, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "&Замена", 175, 182, 150, 150, 13
+ EDITTEXT 176, 182, 164, 154, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "&Программа (пусто для всех)", 179, 20, 190, 156, 14
+ COMBOBOX 182, 182, 187, 154, 105, CBS_DROPDOWN | CBS_AUTOHSCROLL | CBS_SORT | WS_VSCROLL
+ PUSHBUTTON "&Добавить", 177, 20, 213, 68, 20
+ PUSHBUTTON "&Сохранить", 185, 93, 213, 70, 20
+ PUSHBUTTON "&Удалить", 178, 168, 213, 62, 20
+ PUSHBUTTON "С&бросить всё…", 186, 235, 213, 101, 20
+ LTEXT "", 190, 20, 239, 316, 18
+ LTEXT "", 113, 10, 277, 244, 29
+ DEFPUSHBUTTON "&Закрыть", IDCANCEL, 266, 277, 82, 21
+END
+
+103 DIALOGEX 0, 0, 334, 238
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Профили Switcher"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+ LTEXT "&Действие", -1, 12, 9, 310, 12
+ COMBOBOX 200, 12, 22, 310, 116, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ LTEXT "", 201, 12, 48, 310, 12
+ EDITTEXT 202, 12, 61, 310, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "", 203, 12, 86, 310, 12
+ EDITTEXT 204, 12, 99, 310, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "Новый файл резервной копии (.swbackup)", 205, 12, 124, 310, 12
+ EDITTEXT 206, 12, 137, 310, 17, ES_AUTOHSCROLL | WS_TABSTOP
+ LTEXT "", 207, 12, 163, 310, 37
+ DEFPUSHBUTTON "&Выполнить", IDOK, 160, 205, 78, 21
+ PUSHBUTTON "Отмена", IDCANCEL, 244, 205, 78, 21
+END
+
+104 DIALOGEX 0, 0, 333, 155
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Звуки Switcher"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+ CONTROL "&Включить звуки при замене", 300, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 12, 9, 305, 14
+ LTEXT "&Исправление текста:", -1, 12, 35, 110, 13
+ COMBOBOX 301, 125, 32, 111, 145, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ PUSHBUTTON "Прослушать", 303, 243, 30, 78, 19
+ LTEXT "Смена &раскладки:", -1, 12, 59, 110, 13
+ COMBOBOX 302, 125, 56, 111, 145, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+ PUSHBUTTON "Прослушать", 304, 243, 54, 78, 19
+ LTEXT "&Громкость:", -1, 12, 85, 108, 13
+ CONTROL "", 305, "msctls_trackbar32", WS_TABSTOP | 0x0010, 122, 80, 159, 20
+ RTEXT "", 306, 282, 85, 39, 13
+ LTEXT "", 307, 12, 104, 309, 19
+ DEFPUSHBUTTON "ОК", IDOK, 166, 126, 74, 20
+ PUSHBUTTON "Отмена", IDCANCEL, 247, 126, 74, 20
+END

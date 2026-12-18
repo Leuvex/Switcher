@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.ico binary
+/dictionaries/* -text
+# Preserve upstream whitespace in the original Hunspell files.
+/dictionaries/en_US.aff whitespace=-blank-at-eol
+/dictionaries/README_en_US.txt whitespace=-blank-at-eol
+*.wav binary
