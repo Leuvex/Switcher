@@ -1,8 +1,10 @@
 # Switcher
 
-Программа для автоматического исправления раскладки клавиатуры и опечаток в Windows. Поддерживает русский и английский языки. Работает без интернета.
+**English** · [Русский](README.ru.md)
 
-| До | После |
+Switcher automatically switches between Russian and English keyboard layouts on Windows. It fixes words typed in the wrong layout and corrects typos as you type. It works offline.
+
+| Before | After |
 |---|---|
 | ghbdtn | привет |
 | руддщ | hello |
@@ -10,39 +12,39 @@
 | ка кдела | как дела |
 | привет ,как | привет, как |
 
-## Возможности
+## Features
 
-- Автоматическое исправление раскладки и опечаток.
-- Исправление регистра, пробелов и пунктуации.
-- Пользовательские словари и автозамена.
-- Исключения для отдельных приложений.
-- Защита технических терминов.
+- Automatic keyboard layout switching and typo correction
+- Capitalization, spacing and punctuation fixes
+- Custom dictionaries and text replacements
+- Per-app exclusions
+- Protection for technical terms
 
-## Установка
+## Installation
 
-Поддерживаются Windows 10 (x86, x64) и Windows 11 (x64).
+Switcher supports Windows 10 (x86 and x64) and Windows 11 (x64).
 
-- **Setup** — стандартная установка.
-- **Portable** — запуск без установки.
+- **Setup** installs Switcher for your Windows account.
+- **Portable** runs without installation.
 
-После запуска программа работает в фоне. Настройки доступны через значок в системном трее.
+Switcher runs in the background. Open settings from its icon in the system tray.
 
-## Конфиденциальность
+## Privacy
 
-Весь текст обрабатывается локально. Программа не ведёт журнал ввода и не отправляет данные в интернет.
+Switcher processes text locally. It does not log your keystrokes or send data over the internet.
 
-## Сборка
+## Build from source
 
-Потребуются Rust, Visual Studio Build Tools с компонентами C++ и Windows SDK.
+Install Rust, the Windows SDK, and Visual Studio Build Tools with C++ support. Run this command in the project directory:
 
 ```powershell
 cargo build --release --locked
 ```
 
-Словари встраиваются автоматически.
+The build embeds the dictionaries in the executable.
 
-## Лицензия
+## License
 
-Исходный код распространяется по лицензии [MIT](LICENSE).
+The source code is available under the [MIT License](LICENSE).
 
-[Словари и сторонние компоненты](dictionaries/)
+[Dictionaries and third-party components](dictionaries/)
