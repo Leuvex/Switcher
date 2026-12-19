@@ -8,10 +8,9 @@ mod lexicon;
 fn ranking_resources() {
     println!("cargo:rustc-check-cfg=cfg(switcher_model)");
     println!("cargo:rerun-if-env-changed=SWITCHER_MODEL_DIR");
-    let Some(path) = std::env::var_os("SWITCHER_MODEL_DIR") else {
-        return;
-    };
-    let dir = std::path::PathBuf::from(path)
+    let dir = std::env::var_os("SWITCHER_MODEL_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "model/v11".into())
         .canonicalize()
         .expect("model directory");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());

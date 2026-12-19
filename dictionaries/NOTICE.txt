@@ -249,3 +249,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Switcher v11 (model/v11)
+-------------------------
+The Switcher authors trained the ranking model on numeric features of word
+corrections and synthetic errors. model.bin contains the learned parameters
+and decision threshold. The FST tables contain normalized dictionary entries,
+ranks, aggregate word and word-pair counts, and character n-gram counts.
+The dictionaries and frequency lists credited above also feed the lexicon.
+The original texts, revision records and training examples are not included.
+
+Sources for the statistics and training examples:
+* Tatoeba contributors, English and Russian exports, 2026-12-12.
+  https://tatoeba.org/ and https://downloads.tatoeba.org/exports/
+  CC BY 2.0 FR: https://creativecommons.org/licenses/by/2.0/fr/
+* English and Russian Wikipedia contributors, article histories at
+  https://en.wikipedia.org/ and https://ru.wikipedia.org/
+  Snapshot: https://huggingface.co/datasets/wikimedia/wikipedia (20231101).
+  CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
+  Revision data: Kovalchuk, Romanyshyn and Ivaniuk, WikiEdits-MultiGEC
+  https://huggingface.co/datasets/lang-uk/WikiEdits-MultiGEC (dataset: MIT).
+* MDN contributors, https://developer.mozilla.org/
+  https://github.com/mdn/content/tree/7f12590ecad9194461b33e378e4d83f4c194c661
+  https://github.com/mdn/translated-content/tree/509723603d5b9cfa85e381502d14d0f16a175011
+  CC BY-SA 2.5: https://creativecommons.org/licenses/by-sa/2.5/
+* Stack Exchange contributors: Russian Language, Stack Overflow на русском,
+  Lifehacks, Open Source, Seasoned Advice, The Great Outdoors, Pets and Travel.
+  https://huggingface.co/datasets/flax-sentence-embeddings/stackexchange_xml
+  Authors and editors are listed in each post's revision history.
+  CC BY-SA 2.5, 3.0 or 4.0 by revision: https://stackoverflow.com/help/licensing
+* Martynov et al., MultidomainGold training split (dataset: MIT).
+  https://huggingface.co/datasets/ai-forever/spellcheck_benchmark
+
+Switcher contributors distribute model.bin, lexicon.fst, grams.fst and
+pairs.fst under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+The MIT license for the Switcher source code does not replace these terms.

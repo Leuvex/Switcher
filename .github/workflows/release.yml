@@ -2,9 +2,8 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       draft:
@@ -38,53 +37,44 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $repo = "repos/$env:GH_REPO"
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
-            if ($env:CREATE_DRAFT -ne 'true') {
-              'build=true' >> $env:GITHUB_OUTPUT
-              return
-            }
-            if ($env:GITHUB_REF -cne 'refs/heads/main') { throw 'Select main to create a draft.' }
-            $manifest = gh api "$repo/contents/Cargo.toml?ref=$env:GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json'
-            $line = $manifest | Where-Object { $_ -match '^version\s*=' } | Select-Object -First 1
-            if ($line -notmatch '^version\s*=\s*"(\d+\.\d+\.\d+)"') { throw 'Invalid Cargo.toml version' }
-            $tag = "v$($Matches[1])"
-          } else {
-            $tag = $env:GITHUB_REF_NAME
-            if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected vX.Y.Z' }
-            $commit = gh api "$repo/commits/refs/tags/$tag" --jq .sha
-            if ($commit -cne $env:GITHUB_SHA) { throw "Tag $tag has moved" }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CREATE_DRAFT -ne 'true') {
+            'build=true' >> $env:GITHUB_OUTPUT
+            return
           }
-
-          $pages = gh api --paginate --slurp "$repo/releases?per_page=100" | ConvertFrom-Json -NoEnumerate
-          $releases = foreach ($page in $pages) { $page | Where-Object tag_name -CEQ $tag }
-          $release = $releases | Where-Object { !$_.draft } | Select-Object -First 1
-          if (!$release) {
-            if ($env:GITHUB_EVENT_NAME -eq 'release') { throw "Published release $tag not found" }
-            $release = $releases | Select-Object -First 1
-            if ($release -and $release.target_commitish -cne $env:GITHUB_SHA) {
-              throw "Draft $tag targets another commit. Review it before continuing."
-            }
-          }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-          if ($release) {
-            $prefix = "Switcher-$($tag.Substring(1))"
-            $expected = @('SHA256SUMS.txt', "$prefix-Portable-x64.zip", "$prefix-Portable-x86.zip",
-                          "$prefix-Setup-x64.exe", "$prefix-Setup-x86.exe")
-            $uploaded = $release.assets | Where-Object { $_.state -eq 'uploaded' -and $_.size -gt 0 }
-            $missing = $expected | Where-Object { $_ -cnotin $uploaded.name }
-            if (!$missing -or ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and !$release.draft)) {
-              Write-Host "Keeping existing $tag release: $($release.html_url)"
+          if ($env:GITHUB_REF -ceq 'refs/heads/main') {
+            $head = gh api "$repo/commits/main" --jq .sha
+            if ($head -cne $env:GITHUB_SHA) {
               'build=false' >> $env:GITHUB_OUTPUT
               return
             }
-            if ($release.immutable) { throw "Release $tag is immutable" }
-            "id=$($release.id)" >> $env:GITHUB_OUTPUT
+            $manifest = gh api "$repo/contents/Cargo.toml?ref=$head" -H 'Accept: application/vnd.github.raw+json'
+            $line = $manifest | Where-Object { $_ -match '^version\s*=' } | Select-Object -First 1
+            if ($line -notmatch '^version\s*=\s*"(\d+\.\d+\.\d+)"') { throw 'Invalid Cargo.toml version' }
+            $tag = "v$($Matches[1])"
+          } elseif ($env:GITHUB_REF -cmatch '^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$' -and $env:GITHUB_EVENT_NAME -eq 'push') {
+            $tag = $Matches[1]
+            $commit = gh api "$repo/commits/refs/tags/$tag" --jq .sha
+            if ($commit -cne $env:GITHUB_SHA) { throw "Tag $tag has moved" }
+          } else { throw 'Select main to create a draft.' }
+
+          $pages = gh api --paginate --slurp "$repo/releases?per_page=100" | ConvertFrom-Json -NoEnumerate
+          $releases = foreach ($page in $pages) { $page | Where-Object tag_name -CEQ $tag }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          if ($releases | Where-Object { !$_.draft }) {
+            Write-Host "Already published: $tag"
+            'build=false' >> $env:GITHUB_OUTPUT
+            return
+          }
+          if (@($releases).Count -gt 1) { throw "Multiple drafts for $tag" }
+          if ($releases) {
+            if ($releases.immutable) { throw "Release $tag is immutable" }
+            "id=$($releases.id)" >> $env:GITHUB_OUTPUT
           }
           'build=true' >> $env:GITHUB_OUTPUT
 
   package:
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: needs.plan.outputs.build == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: windows-2025
     timeout-minutes: 45
     outputs:
@@ -145,34 +135,62 @@ jobs:
           if ((Get-Content SHA256SUMS.txt -Raw) -cne (($sums -join "`n") + "`n")) { throw 'Invalid checksums' }
           $files += 'SHA256SUMS.txt'
 
-          if ($env:RELEASE_ID) {
-            $release = gh api "$repo/releases/$env:RELEASE_ID" | ConvertFrom-Json
-          } else {
-            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
-              $tags = gh api --paginate "$repo/tags" --jq '.[].name'
-              if ($tag -cin $tags) { throw "Tag $tag already exists. Use the tag workflow." }
+          function Check-Draft {
+            $current = gh api "$repo/releases/$id" | ConvertFrom-Json
+            if (!$current.draft -or $current.immutable -or $current.tag_name -cne $tag) { throw 'Draft changed' }
+            if ($env:GITHUB_REF -ceq 'refs/heads/main') {
+              if ((gh api "$repo/commits/main" --jq .sha) -cne $env:GITHUB_SHA) { throw 'main has advanced' }
             }
-            $release = gh api "$repo/releases" -X POST -F draft=true -f "tag_name=$tag" `
-              -f "target_commitish=$env:GITHUB_SHA" -f "name=Switcher $env:VERSION" `
-              -f "body=Choose Setup for installation or Portable to run from an extracted ZIP. The interface is in Russian." | ConvertFrom-Json
+            return $current
           }
-          if ($release.tag_name -cne $tag -or $release.immutable) { throw 'Release changed' }
-          if (!$release.draft -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { throw 'Draft was published' }
-          if ($release.draft -and $release.target_commitish -cne $env:GITHUB_SHA) { throw 'Draft target changed' }
 
-          $pending = foreach ($file in $files) {
-            $existing = $release.assets | Where-Object name -CEQ $file
-            if (!$existing) { $file; continue }
+          if ($env:GITHUB_REF -ceq 'refs/heads/main') {
+            $tags = gh api --paginate "$repo/tags" --jq '.[].name'
+            if ($tag -cin $tags) { throw "Tag $tag already exists. Use the tag workflow." }
+          }
+          $id = $env:RELEASE_ID
+          if (!$id) {
+            $created = gh api "$repo/releases" -X POST -F draft=true -f "tag_name=$tag" `
+              -f "target_commitish=$env:GITHUB_SHA" -f "name=Switcher $env:VERSION" | ConvertFrom-Json
+            $id = $created.id
+          }
+          $release = Check-Draft
+          $staged = @{}
+          foreach ($file in $files) {
             $digest = "sha256:$((Get-FileHash $file).Hash.ToLowerInvariant())"
-            if ($existing.state -ne 'uploaded' -or $existing.digest -cne $digest) {
-              throw "Existing $file differs. No files were replaced."
+            $existing = $release.assets | Where-Object name -CEQ $file
+            if ($existing.state -eq 'uploaded' -and $existing.digest -ceq $digest) { continue }
+            $temp = "pending-$file"
+            $asset = $release.assets | Where-Object name -CEQ $temp
+            if ($asset -and ($asset.state -ne 'uploaded' -or $asset.digest -cne $digest)) {
+              $null = Check-Draft
+              gh api "$repo/releases/assets/$($asset.id)" -X DELETE
+              $asset = $null
+            }
+            if (!$asset) {
+              $url = "https://uploads.github.com/$repo/releases/$id/assets?name=$temp"
+              $asset = gh api $url -X POST -H 'Content-Type: application/octet-stream' --input $file | ConvertFrom-Json
+            }
+            if ($asset.state -ne 'uploaded' -or $asset.digest -cne $digest) { throw "Upload failed: $file" }
+            $staged[$file] = $asset.id
+          }
+
+          # Keep the previous downloads until all five replacements have passed verification.
+          foreach ($file in $files) {
+            if (!$staged.ContainsKey($file)) { continue }
+            $current = Check-Draft
+            $old = $current.assets | Where-Object name -CEQ $file
+            if ($old) { gh api "$repo/releases/assets/$($old.id)" -X DELETE }
+            gh api "$repo/releases/assets/$($staged[$file])" -X PATCH -f "name=$file" --silent
+          }
+          $release = Check-Draft
+          foreach ($file in $files) {
+            $asset = $release.assets | Where-Object name -CEQ $file
+            if ($asset.state -ne 'uploaded' -or $asset.digest -cne "sha256:$((Get-FileHash $file).Hash.ToLowerInvariant())") {
+              throw "Invalid download: $file"
             }
           }
-          foreach ($file in $pending) {
-            $url = "https://uploads.github.com/$repo/releases/$($release.id)/assets?name=$file"
-            $asset = gh api $url -X POST -H 'Content-Type: application/octet-stream' --input $file | ConvertFrom-Json
-            if ($asset.state -ne 'uploaded' -or $asset.digest -cne "sha256:$((Get-FileHash $file).Hash.ToLowerInvariant())") {
-              throw "Upload verification failed: $file"
-            }
+          if ($release.target_commitish -cne $env:GITHUB_SHA) {
+            gh api "$repo/releases/$id" -X PATCH -f "target_commitish=$env:GITHUB_SHA" --silent
           }
           Write-Host "Verified five downloads: $($release.html_url)"

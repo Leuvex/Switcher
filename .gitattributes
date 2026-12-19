@@ -5,3 +5,4 @@
 /dictionaries/en_US.aff whitespace=-blank-at-eol
 /dictionaries/README_en_US.txt whitespace=-blank-at-eol
 *.wav binary
+/model/v11/* binary
