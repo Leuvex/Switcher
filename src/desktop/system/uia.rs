@@ -192,21 +192,19 @@ fn snapshot(field: &IUIAutomationElement) -> Option<Snapshot> {
 }
 
 pub(in crate::desktop) fn child() -> i32 {
-    guard::serve(|api| {
+    let mut settings = switcher::settings::Settings::guard_defaults();
+    guard::serve(|api, all_apps| {
+        settings.check_all_apps = all_apps;
         let target = guard::capture()?;
         let expected = format!("{}:{}", target.pid, target.child as usize);
         if std::env::var("SWITCHER_CARET").ok()? != expected {
             return None;
         }
         let mut result = None;
-        let state = guard::inspect(
-            api,
-            &switcher::settings::Settings::guard_defaults(),
-            |field| {
-                result = Some(snapshot(field)?);
-                Some(())
-            },
-        );
+        let state = guard::inspect(api, &settings, |field| {
+            result = Some(snapshot(field)?);
+            Some(())
+        });
         if state != Some(Field::Editable) || guard::capture() != Some(target) {
             return None;
         }
@@ -236,10 +234,14 @@ fn native_snapshot(text: &[u16]) -> Option<Snapshot> {
 
 thread_local! {static CLIENT: super::worker::Client = Default::default();}
 
-fn prepare_browser(shared: &SharedEngine) -> Option<()> {
+pub(super) fn prepare_class(top: &str) -> bool {
+    top.starts_with("Chrome_WidgetWin_") || top == "RuneWindow"
+}
+
+fn prepare_editor(shared: &SharedEngine) -> Option<()> {
     let f = guard::capture()?;
     let top = class(f.top)?;
-    if !top.starts_with("Chrome_WidgetWin_") || f.pid == std::process::id() {
+    if !prepare_class(&top) || f.pid == std::process::id() {
         return None;
     }
     let app = super::target::allowed_app(f.pid)?;
@@ -253,15 +255,22 @@ fn prepare_browser(shared: &SharedEngine) -> Option<()> {
     }
     CLIENT.with(|client| client.prepare(f.pid, f.child))
 }
-fn probe(target: &guard::Focus, native: bool) -> Option<Snapshot> {
+fn probe(target: &guard::Focus, native: bool, all_apps: bool) -> Option<Snapshot> {
     if native {
-        if guard::probe_target(target.pid, target.child) != Field::Editable {
+        if guard::probe_target(target.pid, target.child, all_apps) != Field::Editable {
             return None;
         }
         return native_snapshot(&super::edit::snapshot(target.pid, target.child)?);
     }
-    let bytes =
-        CLIENT.with(|c| c.probe(target.pid, target.child, "--caret-child", "SWITCHER_CARET"))?;
+    let bytes = CLIENT.with(|c| {
+        c.probe(
+            target.pid,
+            target.child,
+            "--caret-child",
+            "SWITCHER_CARET",
+            all_apps,
+        )
+    })?;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -448,12 +457,14 @@ fn attempt(
     }
     let app = super::target::allowed_app(target.pid)?;
     let top = class(target.top)?;
-    if !shared
-        .current()
-        .settings
-        .allows_target(&app, &[&top, &edit])
-        || legacy_running().ok()?
-    {
+    let all_apps = {
+        let engine = shared.current();
+        if !engine.settings.allows_target(&app, &[&top, &edit]) {
+            return None;
+        }
+        engine.settings.check_all_apps
+    };
+    if legacy_running().ok()? {
         return None;
     }
     if !valid() {
@@ -464,14 +475,14 @@ fn attempt(
         PeekMessageW(&mut MSG::default(), std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
     }
     let caps = caps_lock();
-    let mut before = probe(&target, native)?;
+    let mut before = probe(&target, native, all_apps)?;
     if manual.is_none() && before.suffix.is_none() && valid() {
         // A renderer can expose the old caret for one frame after Space.
         std::thread::sleep(Duration::from_millis(16));
         if !valid() {
             return None;
         }
-        let updated = probe(&target, native)?;
+        let updated = probe(&target, native, all_apps)?;
         if !before.followed_by_space(&updated) {
             return None;
         }
@@ -487,7 +498,7 @@ fn attempt(
         generation,
     };
     if manual.is_none() && shared.rejected.lock().ok()?.armed() {
-        if !valid() || probe(&target, native)? != before || !valid() {
+        if !valid() || probe(&target, native, all_apps)? != before || !valid() {
             return None;
         }
         if shared.rejected.lock().ok()?.restored(location(), &before) {
@@ -515,7 +526,8 @@ fn attempt(
         .into_iter()
         .map(encode)
         .collect();
-    if !valid() || probe(&target, native)? != before || legacy_running().ok()? || !valid() {
+    if !valid() || probe(&target, native, all_apps)? != before || legacy_running().ok()? || !valid()
+    {
         return None;
     }
     if native {
@@ -539,7 +551,7 @@ fn attempt(
         return None;
     }
     let after_input = idle()?;
-    let after = probe(&target, native)?;
+    let after = probe(&target, native, all_apps)?;
     let text = action.text;
     if before.offset.zip(after.offset).is_some_and(|(a, b)| {
         if a < 0 && b < 0 {
@@ -616,6 +628,9 @@ impl Listener {
             epoch,
             generation: super::edit::focus_generation(),
         }
+    }
+    pub(super) fn check_all_apps(&self) -> bool {
+        self.3.current().settings.check_all_apps
     }
     pub(super) fn armed(&self) -> bool {
         self.3.rejected.lock().unwrap().armed()
@@ -701,7 +716,7 @@ pub(super) fn start(
                 let state = (version, super::edit::focus_generation());
                 if version.is_multiple_of(2) && prepared != Some(state) {
                     prepared = Some(state);
-                    prepare_browser(&shared);
+                    prepare_editor(&shared);
                 }
                 if shared.rejected.lock().unwrap().tracking() {
                     let cancel = version % 2 == 1
@@ -771,7 +786,8 @@ pub(super) fn start(
                 }) {
                     last = None;
                 }
-                std::thread::sleep(Duration::from_millis(12));
+                // Once Space is down, minimize the delay between release and the first probe.
+                std::thread::sleep(Duration::from_millis(if armed.is_some() { 3 } else { 12 }));
             }
         })?;
     Ok(Listener(stop, Some(worker), edits, native_shared))

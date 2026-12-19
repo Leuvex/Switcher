@@ -22,6 +22,8 @@ pub struct Settings {
     pub capitalize_sentences: bool,
     pub min_word_length: usize,
     pub min_spell_fix_length: usize,
+    #[serde(skip)]
+    pub check_all_apps: bool,
     pub excluded_processes: Vec<String>,
     pub excluded_window_classes: Vec<String>,
     pub hotkey: String,
@@ -48,6 +50,7 @@ impl Default for Settings {
             capitalize_sentences: true,
             min_word_length: 2,
             min_spell_fix_length: 3,
+            check_all_apps: false,
             excluded_processes: apps,
             excluded_window_classes: names(
                 "UnityWndClass UnrealWindow SDL_app GLFW30 Valve001 SysListView32 SysTreeView32",
@@ -112,6 +115,9 @@ impl Settings {
             && self.allows(app, classes)
     }
     pub fn allows(&self, app: &str, classes: &[&str]) -> bool {
+        if self.check_all_apps {
+            return self.enabled;
+        }
         let name = app.to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
         self.enabled

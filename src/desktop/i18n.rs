@@ -207,6 +207,7 @@ pub(super) fn captions(h: HWND, dialog: u16) {
                 (149, "general.devops"),
                 (143, "general.profiles"),
                 (160, "apps.description"),
+                (166, "apps.all"),
                 (162, "apps.choose"),
                 (164, "buttons.add"),
                 (165, "buttons.remove"),

@@ -1,3 +1,4 @@
+use super::context;
 use std::sync::LazyLock;
 
 const WIDTH: usize = 46;
@@ -10,8 +11,9 @@ struct Network {
     columns: Vec<[f32; HIDDEN]>,
 }
 
+pub(super) static DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/model.bin"));
 static MODEL: LazyLock<Network> = LazyLock::new(|| {
-    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/model.bin"));
+    let bytes = &DATA[context::ENCODER_BYTES..];
     let mut values = bytes
         .as_chunks::<4>()
         .0
@@ -21,7 +23,8 @@ static MODEL: LazyLock<Network> = LazyLock::new(|| {
     let mut row = || std::array::from_fn(|_| values.next().unwrap());
     let bias = row();
     let output = row();
-    let columns = (0..3 * WIDTH).map(|_| row()).collect();
+    let count = 3 * WIDTH + context::EXTRA;
+    let columns = (0..count).map(|_| row()).collect();
     assert!(values.next().is_none());
     Network {
         threshold,
@@ -31,7 +34,7 @@ static MODEL: LazyLock<Network> = LazyLock::new(|| {
     }
 });
 
-pub(super) fn select(rows: &[Row], base: usize) -> usize {
+pub(super) fn select(rows: &[Row], base: usize, extra: Option<&[context::Interaction]>) -> usize {
     let net = &*MODEL;
     let mut avg = [0.; WIDTH];
     for row in rows {
@@ -46,17 +49,25 @@ pub(super) fn select(rows: &[Row], base: usize) -> usize {
     let mut best = (base, f32::NEG_INFINITY);
     for (i, row) in rows.iter().enumerate() {
         let mut hidden = net.bias;
-        for (j, column) in net.columns.iter().enumerate() {
+        let add = |hidden: &mut [f32; HIDDEN], x: f32, column: &[f32; HIDDEN]| {
+            if x != 0. {
+                for (h, w) in hidden.iter_mut().zip(column) {
+                    *h += x * w;
+                }
+            }
+        };
+        for (j, column) in net.columns[..3 * WIDTH].iter().enumerate() {
             let k = j % WIDTH;
             let x = match j / WIDTH {
                 0 => row[k],
                 1 => row[k] - rows[base][k],
                 _ => row[k] - avg[k],
             };
-            if x != 0. {
-                for (h, w) in hidden.iter_mut().zip(column) {
-                    *h += x * w;
-                }
+            add(&mut hidden, x, column);
+        }
+        if let Some(extra) = extra {
+            for (&x, column) in extra[i].iter().zip(&net.columns[3 * WIDTH..]) {
+                add(&mut hidden, x, column);
             }
         }
         let score = hidden

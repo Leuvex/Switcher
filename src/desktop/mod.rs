@@ -267,6 +267,7 @@ impl State {
                     (222, p.learn_retyping),
                     (223, p.remember_undo),
                     (224, p.dark),
+                    (166, p.check_all_apps),
                 ] {
                     CheckDlgButton(h, id, flag.into());
                 }
@@ -398,7 +399,7 @@ impl State {
                 self.system.take();
                 unsafe { PostQuitMessage(if id == RESTART { RESTART } else { 0 }) }
             }
-            220..=224 | 134 | 140 | 144 | 149 | 164 | 165 | 177 | 178 | 185 | 186 => {
+            220..=224 | 134 | 140 | 144 | 149 | 164..=166 | 177 | 178 | 185 | 186 => {
                 self.change(h, id)
             }
             142 if self.until.is_some() => self.pause(h, 0),
@@ -532,19 +533,6 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
     })
 }
 fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
-    if msg == WM_SETTINGCHANGE && wp == SPI_SETHIGHCONTRAST as usize {
-        let theme = STATE.with(|s| {
-            s.try_borrow()
-                .ok()?
-                .as_ref()?
-                .prefs
-                .as_ref()
-                .map(|p| p.dark)
-        });
-        if let Some(dark) = theme {
-            appearance::apply(h, dark);
-        }
-    }
     if let Some(result) = appearance::handle(h, msg, wp, lp) {
         return result;
     }
@@ -903,9 +891,7 @@ pub fn run() {
         std::process::exit(system::uia::child());
     }
     if args.len() == 1 && args[0] == "--field-child" {
-        std::process::exit(system::guard::child(
-            &switcher::settings::Settings::guard_defaults(),
-        ));
+        std::process::exit(system::guard::child());
     }
     i18n::select("auto");
     let store = match args.as_slice() {

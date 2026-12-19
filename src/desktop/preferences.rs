@@ -16,6 +16,8 @@ pub(super) struct Preferences {
     #[serde(default)]
     pub dark: bool,
     #[serde(default)]
+    pub check_all_apps: bool,
+    #[serde(default)]
     pub shortcut: usize,
     #[serde(default)]
     pub beep: bool,
@@ -48,6 +50,7 @@ impl Default for Preferences {
             learn_retyping: true,
             remember_undo: true,
             dark: false,
+            check_all_apps: false,
             shortcut: 0,
             beep: false,
             sounds: Default::default(),
@@ -126,6 +129,7 @@ impl Preferences {
     pub fn apply(&self, engine: &mut Engine, values: Options) {
         engine.settings.enabled = !self.disabled;
         engine.settings.beep = self.beep;
+        engine.settings.check_all_apps = self.check_all_apps;
         engine.settings.use_ai = self.use_ai;
         engine.settings.ai_context = self.ai_context;
         engine.settings.learn_retyping = self.learn_retyping;
@@ -274,6 +278,7 @@ impl State {
     }
     pub(super) fn translate(&self, h: HWND) {
         i18n::captions(h, 102);
+        self.show_exclusions(h);
         appearance::tips(h);
         unsafe {
             let selected = SendDlgItemMessageW(h, 151, CB_GETCURSEL, 0, 0);
@@ -392,7 +397,7 @@ impl State {
             for id in (120..=128)
                 .chain([151, 134, 135])
                 .chain(136..=149)
-                .chain(160..=165)
+                .chain(160..=166)
                 .chain(170..=179)
                 .chain(182..=190)
                 .chain(220..=224)
@@ -408,7 +413,7 @@ impl State {
                     0
                 };
                 let visible = page == index
-                    && (self.prefs.is_some() || !matches!(id, 220..=224 | 232))
+                    && (self.prefs.is_some() || !matches!(id, 166 | 220..=224 | 232))
                     && !(matches!(id, 175 | 176) && kind(h) == 0)
                     && !(id == 126 && self.profile.is_some())
                     && (!matches!(id, 127 | 128 | 134 | 136..=138) || self.prefs.is_some());
@@ -429,7 +434,26 @@ impl State {
             );
         }
     }
+    fn show_exclusions(&self, h: HWND) {
+        let all = self.prefs.as_ref().is_some_and(|p| p.check_all_apps);
+        label(
+            h,
+            160,
+            tr(if all {
+                "apps.all_notice"
+            } else {
+                "apps.description"
+            }),
+        );
+        unsafe {
+            CheckDlgButton(h, 166, all.into());
+            for id in [161, 162, 163, 164] {
+                EnableWindow(GetDlgItem(h, id), (!all && self.prefs.is_some()).into());
+            }
+        }
+    }
     fn refresh_lists(&self, h: HWND) {
+        self.show_exclusions(h);
         let Some(prefs) = &self.prefs else { return };
         let mut apps = prefs.editable_apps();
         apps.extend(
@@ -469,7 +493,7 @@ impl State {
             let app = SendDlgItemMessageW(h, 161, LB_GETCURSEL, 0, 0) as usize;
             EnableWindow(
                 GetDlgItem(h, 165),
-                (app < prefs.editable_apps().len()).into(),
+                (!prefs.check_all_apps && app < prefs.editable_apps().len()).into(),
             );
             EnableWindow(GetDlgItem(h, 178), selected.into());
             EnableWindow(GetDlgItem(h, 185), selected.into());
@@ -513,6 +537,8 @@ impl State {
             149 => next.devops = !next.devops,
             144 => next.beep = !next.beep,
             140 => next.disabled = !next.disabled,
+            166 => next.check_all_apps = !next.check_all_apps,
+            164 | 165 if next.check_all_apps => return,
             164 => {
                 let text = value(h, 163).trim().to_lowercase();
                 let name = text.strip_suffix(".exe").unwrap_or(&text).trim();
@@ -622,7 +648,7 @@ impl State {
             self.sync(h);
             return warn(tr("errors.save"));
         }
-        if matches!(id, 178 | 185 | 186 | 222 | 223 | 140) {
+        if matches!(id, 166 | 178 | 185 | 186 | 222 | 223 | 140) {
             self.rejections = Default::default();
             *self.shared.rejected.lock().unwrap() = Default::default();
         }

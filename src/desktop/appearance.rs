@@ -11,6 +11,7 @@ const TIPS: &[(i32, &str)] = &[
     (128, "tips.c128"),
     (151, "tips.c151"),
     (163, "tips.c163"),
+    (166, "tips.c166"),
     (184, "tips.c184"),
     (120, "tips.c120"),
     (121, "tips.c121"),
@@ -44,7 +45,7 @@ fn page_color(h: HWND) -> u32 {
         if GetPropW(h, DARK).is_null() {
             GetSysColor(COLOR_3DFACE)
         } else {
-            0x292929
+            0x262626
         }
     }
 }
@@ -62,45 +63,169 @@ pub(super) fn init(h: HWND) {
             0,
             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
         );
-        SetWindowSubclass(tab, Some(tab_proc), 1, h as usize);
+        SetWindowSubclass(tab, Some(panel_proc), 150, h as usize);
+        for id in 230..=234 {
+            SetWindowSubclass(GetDlgItem(h, id), Some(panel_proc), id as usize, h as usize);
+        }
     }
 }
 
-unsafe extern "system" fn tab_proc(
-    tab: HWND,
+unsafe extern "system" fn panel_proc(
+    panel: HWND,
     msg: u32,
     wp: usize,
     lp: isize,
     id: usize,
     data: usize,
 ) -> isize {
-    // The dialog owns the tab and outlives this subclass.
+    // The dialog owns these panels and outlives this subclass.
     unsafe {
         let h = data as HWND;
         if msg == WM_NCDESTROY {
-            RemoveWindowSubclass(tab, Some(tab_proc), id);
+            RemoveWindowSubclass(panel, Some(panel_proc), id);
         }
-        if GetPropW(h, CONTRAST).is_null() {
+        if GetPropW(h, CONTRAST).is_null() && (id == 150 || !GetPropW(h, DARK).is_null()) {
+            if matches!(
+                msg,
+                BM_SETCHECK | BM_SETSTATE | WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE
+            ) && id != 150
+            {
+                let result = DefSubclassProc(panel, msg, wp, lp);
+                InvalidateRect(panel, null_mut(), 0);
+                return result;
+            }
             if msg == WM_ERASEBKGND {
                 return 1;
             }
             if msg == WM_PAINT || msg == WM_PRINTCLIENT {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = if msg == WM_PAINT {
-                    BeginPaint(tab, &mut ps)
+                    BeginPaint(panel, &mut ps)
                 } else {
                     wp as HDC
                 };
                 if !dc.is_null() {
-                    paint_tabs(h, tab, dc);
+                    match id {
+                        150 => paint_tabs(h, panel, dc),
+                        230..=234 => paint_group(h, panel, dc),
+                        _ => paint_check(h, panel, dc),
+                    }
                 }
                 if msg == WM_PAINT {
-                    EndPaint(tab, &ps);
+                    EndPaint(panel, &ps);
                 }
                 return 0;
             }
         }
-        DefSubclassProc(tab, msg, wp, lp)
+        DefSubclassProc(panel, msg, wp, lp)
+    }
+}
+
+fn paint_check(h: HWND, button: HWND, dc: HDC) {
+    // The native button still owns the state, mnemonic, keyboard input and accessibility.
+    unsafe {
+        let saved = SaveDC(dc);
+        let state = SendMessageW(button, BM_GETSTATE, 0, 0) as u32;
+        let ui = SendMessageW(button, WM_QUERYUISTATE, 0, 0) as u32;
+        let disabled = GetWindowLongW(button, GWL_STYLE) as u32 & WS_DISABLED != 0;
+        let checked = state & BST_CHECKED != 0;
+        let hot = state & (BST_HOT | BST_PUSHED) != 0;
+        let mut area = RECT::default();
+        GetClientRect(button, &mut area);
+        let brush = GetStockObject(DC_BRUSH) as HBRUSH;
+        SetDCBrushColor(dc, page_color(h));
+        FillRect(dc, &area, brush);
+        let dpi = GetDpiForWindow(button);
+        let scale = |n| ((dpi * n + 48u32) / 96) as i32;
+        let size = scale(13);
+        let y = (area.bottom - size) / 2;
+        let box_rect = RECT {
+            left: 0,
+            top: y,
+            right: size,
+            bottom: y + size,
+        };
+        let edge = if disabled {
+            0x777777
+        } else if hot {
+            0xffffff
+        } else {
+            0xbcbcbc
+        };
+        SetDCBrushColor(
+            dc,
+            if checked {
+                edge
+            } else if hot {
+                0x505050
+            } else {
+                0x303030
+            },
+        );
+        FillRect(dc, &box_rect, brush);
+        SetDCBrushColor(dc, edge);
+        FrameRect(dc, &box_rect, brush);
+        if checked {
+            let pen = CreatePen(PS_SOLID, scale(2), 0x202020);
+            if !pen.is_null() {
+                let old = SelectObject(dc, pen);
+                MoveToEx(dc, scale(3), y + scale(6), null_mut());
+                LineTo(dc, scale(5), y + scale(9));
+                LineTo(dc, scale(10), y + scale(3));
+                SelectObject(dc, old);
+                DeleteObject(pen);
+            }
+        }
+        SelectObject(dc, SendMessageW(button, WM_GETFONT, 0, 0) as _);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, if disabled { 0xaaaaaa } else { 0xf2f2f2 });
+        let text = wide(&value(h, GetDlgCtrlID(button)));
+        area.left = size + scale(5);
+        let mut flags = DT_SINGLELINE | DT_VCENTER;
+        if ui & UISF_HIDEACCEL != 0 {
+            flags |= DT_HIDEPREFIX;
+        }
+        DrawTextW(dc, text.as_ptr(), -1, &mut area, flags);
+        if state & BST_FOCUS != 0 && ui & UISF_HIDEFOCUS == 0 {
+            area.left -= scale(2);
+            DrawFocusRect(dc, &area);
+        }
+        RestoreDC(dc, saved);
+    }
+}
+
+fn paint_group(h: HWND, group: HWND, dc: HDC) {
+    // Group boxes overlap their siblings. Paint only the outline and its caption.
+    unsafe {
+        let saved = SaveDC(dc);
+        let mut area = RECT::default();
+        GetClientRect(group, &mut area);
+        SelectObject(dc, SendMessageW(group, WM_GETFONT, 0, 0) as _);
+        let title = wide(&value(h, GetDlgCtrlID(group)));
+        let mut caption = RECT::default();
+        let flags = DT_SINGLELINE | DT_NOPREFIX;
+        DrawTextW(dc, title.as_ptr(), -1, &mut caption, flags | DT_CALCRECT);
+        area.top = caption.bottom / 2;
+        let pad = (GetDpiForWindow(group) / 24) as i32;
+        OffsetRect(&mut caption, pad * 3, 0);
+        caption.right = caption.right.min(area.right - pad * 2);
+        let brush = GetStockObject(DC_BRUSH) as HBRUSH;
+        SetDCBrushColor(dc, 0x585858);
+        FrameRect(dc, &area, brush);
+        let mut gap = caption;
+        InflateRect(&mut gap, pad, 0);
+        SetDCBrushColor(dc, page_color(h));
+        FillRect(dc, &gap, brush);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, 0xe4e4e4);
+        DrawTextW(
+            dc,
+            title.as_ptr(),
+            -1,
+            &mut caption,
+            flags | DT_END_ELLIPSIS,
+        );
+        RestoreDC(dc, saved);
     }
 }
 
@@ -287,6 +412,7 @@ pub(super) fn tips(h: HWND) {
             return;
         }
         SetPropW(h, HELP, tip);
+        theme_tip(h);
         SendMessageW(
             tip,
             TTM_SETMAXTIPWIDTH,
@@ -321,6 +447,37 @@ pub(super) fn tips(h: HWND) {
     }
 }
 
+fn theme_tip(h: HWND) {
+    unsafe {
+        let tip = GetPropW(h, HELP);
+        if tip.is_null() {
+            return;
+        }
+        let dark = !GetPropW(h, DARK).is_null();
+        let theme = if dark { w!("") } else { null_mut() };
+        SetWindowTheme(tip, theme, theme);
+        let pad = if dark {
+            (GetDpiForWindow(h) / 16) as i32
+        } else {
+            0
+        };
+        let margin = RECT {
+            left: pad,
+            top: pad,
+            right: pad,
+            bottom: pad,
+        };
+        SendMessageW(tip, TTM_SETMARGIN, 0, (&margin as *const RECT) as isize);
+        let (bg, fg) = if dark {
+            (0x393939, 0xf2f2f2)
+        } else {
+            (GetSysColor(COLOR_INFOBK), GetSysColor(COLOR_INFOTEXT))
+        };
+        SendMessageW(tip, TTM_SETTIPBKCOLOR, bg as usize, 0);
+        SendMessageW(tip, TTM_SETTIPTEXTCOLOR, fg as usize, 0);
+    }
+}
+
 pub(super) fn apply(h: HWND, wanted: bool) {
     // High contrast takes precedence over the saved preference.
     unsafe {
@@ -346,6 +503,7 @@ pub(super) fn apply(h: HWND, wanted: bool) {
         } else {
             RemovePropW(h, DARK);
         }
+        theme_tip(h);
         let value = i32::from(dark);
         DwmSetWindowAttribute(
             h,
@@ -355,19 +513,43 @@ pub(super) fn apply(h: HWND, wanted: bool) {
         );
         let mut child = GetWindow(h, GW_CHILD);
         while !child.is_null() {
-            let theme = if normal
-                && matches!(GetDlgCtrlID(child),120..=126|134|138|140|144|149|220..=224|230..=234)
-            {
-                w!("")
-            } else if !dark {
-                null_mut()
-            } else {
-                match GetDlgCtrlID(child) {
-                    128 | 137 | 145 | 146 | 151 | 163 | 171 | 182 => w!("DarkMode_CFD"),
-                    _ => w!("DarkMode_Explorer"),
+            let id = GetDlgCtrlID(child);
+            if matches!(id, 161 | 172) {
+                // The list box client edge stays white even with dark scrollbars.
+                let style = GetWindowLongW(child, GWL_EXSTYLE);
+                let edge = WS_EX_CLIENTEDGE as i32;
+                let next = if dark { style & !edge } else { style | edge };
+                if next != style {
+                    SetWindowLongW(child, GWL_EXSTYLE, next);
+                    SetWindowPos(
+                        child,
+                        null_mut(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
                 }
-            };
-            SetWindowTheme(child, theme, null_mut());
+            }
+            if normal
+                && matches!(id, 120..=126 | 134 | 138 | 140 | 144 | 149 | 166 | 220..=224 | 230..=234 | 300)
+            {
+                if id < 230 || id == 300 {
+                    SetWindowSubclass(child, Some(panel_proc), id as usize, h as usize);
+                }
+                SetWindowTheme(child, w!(""), w!(""));
+            } else {
+                let theme = match id {
+                    _ if !dark => null_mut(),
+                    128 | 137 | 145 | 146 | 151 | 163 | 171 | 174 | 176 | 182 | 184 | 200 | 202
+                    | 204 | 206 | 301 | 302 => {
+                        w!("DarkMode_CFD")
+                    }
+                    _ => w!("DarkMode_Explorer"),
+                };
+                SetWindowTheme(child, theme, null_mut());
+            }
             child = GetWindow(child, GW_HWNDNEXT);
         }
         RedrawWindow(
@@ -463,6 +645,19 @@ fn draw_help(h: HWND, item: &DRAWITEMSTRUCT) {
 pub(super) fn handle(h: HWND, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     // Dialog color messages supply a borrowed DC. DC_BRUSH is owned by GDI.
     unsafe {
+        if msg == WM_INITDIALOG && GetDlgItem(h, 150).is_null()
+            || msg == WM_SETTINGCHANGE && wp == SPI_SETHIGHCONTRAST as usize
+        {
+            let dark = STATE.with(|s| {
+                s.try_borrow()
+                    .ok()?
+                    .as_ref()?
+                    .prefs
+                    .as_ref()
+                    .map(|p| p.dark)
+            });
+            apply(h, dark.unwrap_or(false));
+        }
         match msg {
             WM_DRAWITEM if lp != 0 && (520..=624).contains(&wp) => {
                 draw_help(h, &*(lp as *const DRAWITEMSTRUCT));
@@ -490,16 +685,8 @@ pub(super) fn handle(h: HWND, msg: u32, wp: usize, lp: isize) -> Option<isize> {
             {
                 let dc = wp as HDC;
                 let dark = !GetPropW(h, DARK).is_null();
-                let footer =
-                    msg == WM_CTLCOLORDLG || matches!(GetDlgCtrlID(lp as HWND), 113 | IDCANCEL);
-                let bg = if footer {
-                    if dark {
-                        0x202020
-                    } else {
-                        GetSysColor(COLOR_3DFACE)
-                    }
-                } else if dark && matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
-                    0x393939
+                let bg = if dark && matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
+                    0x343434
                 } else {
                     page_color(h)
                 };

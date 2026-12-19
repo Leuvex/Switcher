@@ -7,8 +7,10 @@ use windows::Win32::{
         CoUninitialize,
     },
     UI::Accessibility::{
-        CUIAutomation, IUIAutomation, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-        UIA_IsPasswordPropertyId,
+        CUIAutomation, ExpandCollapseState, ExpandCollapseState_Collapsed, IUIAutomation,
+        IUIAutomationExpandCollapsePattern, IUIAutomationValuePattern, UIA_CONTROLTYPE_ID,
+        UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+        UIA_ExpandCollapsePatternId, UIA_IsPasswordPropertyId, UIA_ValuePatternId,
     },
 };
 use windows_sys::Win32::{
@@ -167,7 +169,7 @@ impl Drop for Apartment {
         unsafe { CoUninitialize() }
     }
 }
-pub(super) fn serve(mut inspect: impl FnMut(&IUIAutomation) -> Option<Vec<u8>>) -> i32 {
+pub(super) fn serve(mut inspect: impl FnMut(&IUIAutomation, bool) -> Option<Vec<u8>>) -> i32 {
     if !super::target::parent_pipe() {
         return 1;
     }
@@ -187,18 +189,28 @@ pub(super) fn serve(mut inspect: impl FnMut(&IUIAutomation) -> Option<Vec<u8>>) 
         else {
             return 1;
         };
-        // Chromium exposes its host before the accessibility tree is ready.
+        // The host window may appear before the accessibility tree is ready.
         // Prime the provider without requesting any text or retaining an element.
         if let Some(target) = capture()
             && std::env::var("SWITCHER_CARET").ok()
                 == Some(format!("{}:{}", target.pid, target.child as usize))
-            && class(target.top).is_some_and(|c| c.starts_with("Chrome_WidgetWin_"))
+            && class(target.top).is_some_and(|c| super::uia::prepare_class(&c))
         {
             drop(api.GetFocusedElement());
         }
-        super::worker::serve(|| inspect(&api))
+        super::worker::serve(|all_apps| inspect(&api, all_apps))
     }
 }
+fn text_control(
+    kind: UIA_CONTROLTYPE_ID,
+    combo: impl FnOnce() -> Option<(bool, ExpandCollapseState)>,
+) -> bool {
+    kind == UIA_EditControlTypeId
+        || kind == UIA_DocumentControlTypeId
+        || (kind == UIA_ComboBoxControlTypeId
+            && combo() == Some((false, ExpandCollapseState_Collapsed)))
+}
+
 pub(super) fn inspect(
     api: &IUIAutomation,
     settings: &Settings,
@@ -240,8 +252,17 @@ pub(super) fn inspect(
             return Some(Field::Password);
         }
         let kind = field.CurrentControlType().ok()?;
-        if ![UIA_EditControlTypeId, UIA_DocumentControlTypeId].contains(&kind)
-            || !field.CurrentIsEnabled().ok()?.as_bool()
+        if !text_control(kind, || {
+            let value: IUIAutomationValuePattern =
+                field.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
+            let list: IUIAutomationExpandCollapsePattern = field
+                .GetCurrentPatternAs(UIA_ExpandCollapsePatternId)
+                .ok()?;
+            Some((
+                value.CurrentIsReadOnly().ok()?.as_bool(),
+                list.CurrentExpandCollapseState().ok()?,
+            ))
+        }) || !field.CurrentIsEnabled().ok()?.as_bool()
             || !field.CurrentHasKeyboardFocus().ok()?.as_bool()
         {
             return None;
@@ -254,20 +275,24 @@ pub(super) fn inspect(
         Some(Field::Editable)
     }
 }
-pub fn child(settings: &Settings) -> i32 {
+pub fn child() -> i32 {
     if std::env::var_os("SWITCHER_EXPECTED_EDIT").is_none() {
         return 1;
     }
-    serve(|api| match inspect(api, settings, |_| Some(())) {
-        Some(Field::Editable) => Some(vec![21]),
-        Some(Field::Password) => Some(vec![22]),
-        _ => None,
+    let mut settings = Settings::guard_defaults();
+    serve(|api, all_apps| {
+        settings.check_all_apps = all_apps;
+        match inspect(api, &settings, |_| Some(())) {
+            Some(Field::Editable) => Some(vec![21]),
+            Some(Field::Password) => Some(vec![22]),
+            _ => None,
+        }
     })
 }
-pub fn probe_target(pid: u32, h: HWND) -> Field {
+pub fn probe_target(pid: u32, h: HWND, all_apps: bool) -> Field {
     thread_local! {static CLIENT: super::worker::Client = Default::default();}
     match CLIENT
-        .with(|c| c.probe(pid, h, "--field-child", "SWITCHER_EXPECTED_EDIT"))
+        .with(|c| c.probe(pid, h, "--field-child", "SWITCHER_EXPECTED_EDIT", all_apps))
         .as_deref()
     {
         Some([21]) => Field::Editable,

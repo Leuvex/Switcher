@@ -181,7 +181,9 @@ fn correct(
 ) -> Option<Action> {
     let (pid, h) = (target.pid, target.child);
     focused(pid, h)?;
-    if legacy_running().ok()? || guard::probe_target(pid, h) != Field::Editable {
+    if legacy_running().ok()?
+        || guard::probe_target(pid, h, listener.check_all_apps()) != Field::Editable
+    {
         return None;
     }
     let before = snapshot(pid, h)?;

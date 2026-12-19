@@ -250,11 +250,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Switcher v11 (model/v11)
+Switcher v15 (model/v15)
 -------------------------
 The Switcher authors trained the ranking model on numeric features of word
-corrections and synthetic errors. model.bin contains the learned parameters
-and decision threshold. The FST tables contain normalized dictionary entries,
+corrections, synthetic errors and up to six preceding words. model.bin
+contains the learned parameters and decision threshold. words.txt maps
+individual words to the model's vocabulary indices. The FST tables contain normalized dictionary entries,
 ranks, aggregate word and word-pair counts, and character n-gram counts.
 The dictionaries and frequency lists credited above also feed the lexicon.
 The original texts, revision records and training examples are not included.
@@ -278,9 +279,23 @@ Sources for the statistics and training examples:
   https://huggingface.co/datasets/flax-sentence-embeddings/stackexchange_xml
   Authors and editors are listed in each post's revision history.
   CC BY-SA 2.5, 3.0 or 4.0 by revision: https://stackoverflow.com/help/licensing
+* Stack Overflow contributors, English posts and Russian questions:
+  https://huggingface.co/datasets/mikex86/stackoverflow-posts
+  https://huggingface.co/datasets/IlyaGusev/ru_stackoverflow
+  See each post's revision history for authors and applicable CC BY-SA version.
+  https://stackoverflow.com/help/licensing
+* CCMatrix, English and Russian, via OPUS and Sentence Transformers:
+  https://huggingface.co/datasets/sentence-transformers/parallel-sentences-ccmatrix
+  Schwenk et al., CCMatrix: Mining Billions of High-Quality Parallel Sentences
+  on the WEB, https://arxiv.org/abs/1911.04944
+  Fan et al., Beyond English-Centric Multilingual Machine Translation,
+  https://arxiv.org/abs/2010.11125
+  Tiedemann, Parallel Data, Tools and Interfaces in OPUS,
+  https://aclanthology.org/L12-1246/
+  The source corpus is not included. Its mirror does not specify a license.
 * Martynov et al., MultidomainGold training split (dataset: MIT).
   https://huggingface.co/datasets/ai-forever/spellcheck_benchmark
 
-Switcher contributors distribute model.bin, lexicon.fst, grams.fst and
+Switcher contributors distribute model.bin, words.txt, lexicon.fst, grams.fst and
 pairs.fst under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
 The MIT license for the Switcher source code does not replace these terms.

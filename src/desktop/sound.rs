@@ -1,7 +1,8 @@
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
 use switcher::engine::Action;
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_MEMORY, SND_SYNC};
+use windows_sys::Win32::Media::Audio::{
+    PlaySoundW, SND_ALIAS, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_SYSTEM,
+};
 
 const CLIPS: [(&str, &[u8]); 8] = [
     (
@@ -39,7 +40,6 @@ const CLIPS: [(&str, &[u8]); 8] = [
 ];
 const SYSTEM: u8 = 9;
 const TBM_GETPOS: u32 = WM_USER;
-static BUSY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -69,7 +69,12 @@ impl Options {
     }
 
     pub(super) fn notify(self, action: Action) {
-        play(self.selection(action), self.volume);
+        let id = self.selection(action);
+        if playable(id, self.volume) {
+            let _ = std::thread::Builder::new()
+                .name("sound".into())
+                .spawn(move || play(id, self.volume));
+        }
     }
 }
 
@@ -84,31 +89,31 @@ fn scaled(clip: &[u8], volume: u8) -> Vec<u8> {
     data
 }
 
+fn playable(id: u8, volume: u8) -> bool {
+    id == SYSTEM || (1..SYSTEM).contains(&id) && volume > 0
+}
+
 fn play(id: u8, volume: u8) -> bool {
-    if !(1..=SYSTEM).contains(&id)
-        || (volume == 0 && id != SYSTEM)
-        || BUSY.swap(true, Ordering::AcqRel)
-    {
+    if !playable(id, volume) {
         return false;
     }
-    let result = std::thread::Builder::new()
-        .name("sound".into())
-        .spawn(move || {
-            // Synchronous playback on this worker keeps the buffer alive and prevents overlapping cues.
-            unsafe {
-                if id == SYSTEM {
-                    PlaySoundW(w!("SystemDefault"), null_mut(), SND_ALIAS | SND_SYNC);
-                } else {
-                    let data = scaled(CLIPS[usize::from(id - 1)].1, volume);
-                    PlaySoundW(data.as_ptr().cast(), null_mut(), SND_MEMORY | SND_SYNC);
-                }
-            }
-            BUSY.store(false, Ordering::Release);
-        });
-    if result.is_err() {
-        BUSY.store(false, Ordering::Release);
+    // WinMM borrows SND_MEMORY until playback ends. Starting the next cue stops the
+    // previous one. Keep the old buffer on failure, when it may still be playing.
+    static CURRENT: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    let mut current = CURRENT.lock().expect("sound buffer lock poisoned");
+    let data;
+    let (source, kind) = if id == SYSTEM {
+        data = Vec::new();
+        (w!(".Default"), SND_ALIAS | SND_SYSTEM)
+    } else {
+        data = scaled(CLIPS[usize::from(id - 1)].1, volume);
+        (data.as_ptr().cast(), SND_MEMORY)
+    };
+    if unsafe { PlaySoundW(source, null_mut(), kind | SND_ASYNC | SND_NODEFAULT) } == 0 {
+        return false;
     }
-    result.is_ok()
+    *current = data;
+    true
 }
 
 pub(super) fn show(owner: HWND) {
@@ -126,8 +131,11 @@ pub(super) fn show(owner: HWND) {
     }
 }
 
-unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, _: isize) -> isize {
-    std::panic::catch_unwind(|| dispatch_sound(h, msg, wp)).unwrap_or_else(|_| {
+unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+    std::panic::catch_unwind(|| {
+        appearance::handle(h, msg, wp, lp).unwrap_or_else(|| dispatch_sound(h, msg, wp))
+    })
+    .unwrap_or_else(|_| {
         unsafe {
             EndDialog(h, -1);
         }
@@ -154,16 +162,15 @@ fn refresh(h: HWND) {
     unsafe {
         EnableWindow(GetDlgItem(h, 305), has_clip.into());
         for (button, id) in [(303, opts.correction), (304, opts.layout)] {
-            EnableWindow(
-                GetDlgItem(h, button),
-                (id == SYSTEM || (id != 0 && opts.volume > 0)).into(),
-            );
+            EnableWindow(GetDlgItem(h, button), playable(id, opts.volume).into());
         }
     }
     label(
         h,
         307,
-        if ids.contains(&SYSTEM) {
+        if unsafe { IsDlgButtonChecked(h, 300) } == 0 {
+            tr("sounds.off_hint")
+        } else if ids.contains(&SYSTEM) {
             tr("sounds.system_hint")
         } else if !has_clip {
             tr("sounds.silent_hint")
@@ -217,6 +224,7 @@ fn dispatch_sound(h: HWND, msg: u32, wp: usize) -> isize {
             return 1;
         }
         if msg == WM_HSCROLL
+            || msg == WM_COMMAND && wp == 300
             || (msg == WM_COMMAND && matches!(id, 301 | 302) && wp >> 16 == CBN_SELCHANGE as usize)
         {
             refresh(h);

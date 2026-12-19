@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 function Test-SwitcherBinary([string]$Path, [int]$Machine) {
     $image = [IO.File]::ReadAllBytes($Path)
     if (![Text.Encoding]::Latin1.GetString($image).Contains($modelBytes, [StringComparison]::Ordinal)) {
-        throw "Missing v11 weights in $Path"
+        throw "Missing v15 weights in $Path"
     }
     $offset = [BitConverter]::ToInt32($image, 60)
     if ([BitConverter]::ToUInt32($image, $offset) -ne 0x4550 -or
@@ -100,18 +100,19 @@ Push-Location "$PSScriptRoot/.."
 $work = $null
 $oldCache = $env:SWITCHER_DICTIONARY_CACHE
 try {
-    $modelDir = (Resolve-Path 'model/v11').Path
+    $modelDir = (Resolve-Path 'model/v15').Path
     if ($env:SWITCHER_MODEL_DIR -and (Resolve-Path $env:SWITCHER_MODEL_DIR).Path -ne $modelDir) {
         throw 'Packaging requires the bundled model'
     }
     $expected = @{
-        'model.bin' = '0d426de7c4e1e32678f44dad44017a2fc5733d1f243dc2ac7a4a6fb6ac92f9d2'
+        'model.bin' = '870c402ba1cf451bcc4a1d85cc155e6d149959c2d78d9195670fdb31062e2f1d'
+        'words.txt' = 'd9fb31ae6d38e3bdf9450b7929b631d0101290dcf8af0a3174ce7738c5bcb300'
         'lexicon.fst' = '747a54827e4711fb18190cd67d62786813d89f426a815864724b59b05d350ec0'
         'pairs.fst' = '211e08d5c8d6a4ed4b8c8cdc0ea841c3631782a7ab8d93ca000061c8d43cf20d'
         'grams.fst' = '2629f03e4cf2646ce235ebee2609f2d3497008e98848edada5e4f182ad6bddde'
     }
     foreach ($name in $expected.Keys) {
-        if ((Get-FileHash "$modelDir/$name").Hash -ne $expected[$name]) { throw "Invalid v11 resource: $name" }
+        if ((Get-FileHash "$modelDir/$name").Hash -ne $expected[$name]) { throw "Invalid v15 resource: $name" }
     }
     $modelBytes = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$modelDir/model.bin"))
     $project = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json

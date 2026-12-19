@@ -171,6 +171,8 @@ pub struct Decision {
 }
 #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
 pub struct EditContext {
+    #[serde(default)]
+    pub history: [u16; 5],
     pub sentence_start: bool,
     pub left: String,
     pub word: String,
@@ -320,6 +322,11 @@ impl EditContext {
             .unwrap_or_default();
         Some(Self {
             sentence_start: sentence_boundary(prefix, truncated, field),
+            history: if left.is_empty() {
+                [0; 5]
+            } else {
+                ranker::context::history(prefix, left, truncated)
+            },
             left: left.into(),
             word: word.into(),
         })
@@ -791,11 +798,14 @@ impl Engine {
     }
     fn stray_key(&self, key: &str) -> Option<String> {
         let mut found = None;
+        let rare_term = russian(key) && key.chars().count() >= 9;
         let mut prev = None;
         for (offset, ch) in key.char_indices() {
             let repeated = prev == Some(ch);
             prev = Some(ch);
-            if !(repeated || key[offset..].starts_with("ьы")) {
+            let common = repeated || key[offset..].starts_with("ьы");
+            let internal = rare_term && offset > 0 && offset + ch.len_utf8() < key.len();
+            if !common && !internal {
                 continue;
             }
             let mut word = key.to_owned();
@@ -807,7 +817,14 @@ impl Engine {
                     .strip_suffix('s')
                     .and_then(|singular| self.recognition.get(singular))
                     .is_some_and(|t| t & FORMS != 0);
-            if (tags & FORMS != 0 && tags & (RANKED | FREQUENT | HUNSPELL_LEMMA) != 0 || plural)
+            // A rare term without inflection data needs independent lexical evidence.
+            let attested = internal
+                && tags & (RANKED | WIKTIONARY | WIKIPEDIA | NAME | NONSTANDARD)
+                    == RANKED | WIKTIONARY | WIKIPEDIA;
+            if (attested
+                || common
+                    && (tags & FORMS != 0 && tags & (RANKED | FREQUENT | HUNSPELL_LEMMA) != 0
+                        || plural))
                 && found.as_ref() != Some(&word)
             {
                 if found.is_some() {
@@ -1277,6 +1294,7 @@ impl Engine {
         {
             let plain = EditContext {
                 sentence_start: false,
+                history: input.history,
                 left: left.to_owned(),
                 word: stem.to_owned(),
             };
@@ -1426,7 +1444,28 @@ impl Engine {
             } else {
                 String::new()
             };
-            self.standard_word(raw, ctx, &previous, evidence)
+            let mut d = self.standard_word(raw, ctx, &previous, evidence);
+            if self.settings.ai_context
+                && previous == "для"
+                && matches!(
+                    d.reason,
+                    "known word" | "distance" | "stray key" | "spelling pattern"
+                )
+                && orig.chars().all(char::is_lowercase)
+                && let Some(stem) = d.text.strip_suffix("ние")
+                && self.tags(&d.text) & (ACCUSATIVE | HUNSPELL_LEMMA | GENITIVE)
+                    == ACCUSATIVE | HUNSPELL_LEMMA
+            {
+                let genitive = format!("{stem}ния");
+                if self.tags(&genitive) & (GENITIVE | FORMS | NONSTANDARD) == GENITIVE | FORMS {
+                    d = Decision {
+                        action: Action::Fix,
+                        text: genitive,
+                        reason: "governed genitive",
+                    };
+                }
+            }
+            d
         };
         let enabled = match result.action {
             Action::Switch => {

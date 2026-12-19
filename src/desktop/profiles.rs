@@ -83,8 +83,11 @@ fn apply(h: HWND, index: usize) -> io::Result<()> {
         _ => Err(io::ErrorKind::InvalidInput.into()),
     }
 }
-unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, _: isize) -> isize {
-    std::panic::catch_unwind(|| dispatch(h, msg, wp)).unwrap_or_else(|_| {
+unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+    std::panic::catch_unwind(|| {
+        appearance::handle(h, msg, wp, lp).unwrap_or_else(|| dispatch(h, msg, wp))
+    })
+    .unwrap_or_else(|_| {
         unsafe {
             EndDialog(h, -1);
         }

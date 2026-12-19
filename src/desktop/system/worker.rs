@@ -37,9 +37,13 @@ impl Worker {
         Ok(Self { target, job })
     }
 
-    fn request(&mut self, timeout: Duration) -> Option<Vec<u8>> {
+    fn request(&mut self, timeout: Duration, all_apps: bool) -> Option<Vec<u8>> {
         let start = Instant::now();
-        self.job.stdin.as_mut()?.write_all(&[1]).ok()?;
+        self.job
+            .stdin
+            .as_mut()?
+            .write_all(&[if all_apps { 2 } else { 1 }])
+            .ok()?;
         let pipe = self.job.stdout.as_mut()?;
         let mut bytes = Vec::new();
         // Only one outstanding request. Never block on a partial reply from a hung UIA provider.
@@ -108,11 +112,19 @@ impl Client {
         Some(())
     }
 
-    pub(super) fn probe(&self, pid: u32, hwnd: HWND, arg: &str, key: &str) -> Option<Vec<u8>> {
+    pub(super) fn probe(
+        &self,
+        pid: u32,
+        hwnd: HWND,
+        arg: &str,
+        key: &str,
+        all_apps: bool,
+    ) -> Option<Vec<u8>> {
         self.exchange(
             &mut Self::command(pid, hwnd, arg, key)?,
             (pid, hwnd as usize),
             TIMEOUT,
+            all_apps,
         )
     }
     fn exchange(
@@ -120,13 +132,14 @@ impl Client {
         command: &mut Command,
         target: (u32, usize),
         timeout: Duration,
+        all_apps: bool,
     ) -> Option<Vec<u8>> {
         let mut slot = self.0.try_borrow_mut().ok()?;
         if slot.as_ref().is_none_or(|w| w.target != target) {
             slot.take();
             *slot = Some(Worker::start(command, target).ok()?);
         }
-        let reply = slot.as_mut()?.request(timeout);
+        let reply = slot.as_mut()?.request(timeout, all_apps);
         if reply.is_none() {
             slot.take();
         }
@@ -134,15 +147,18 @@ impl Client {
     }
 }
 
-pub(super) fn serve(mut inspect: impl FnMut() -> Option<Vec<u8>>) -> i32 {
+pub(super) fn serve(mut inspect: impl FnMut(bool) -> Option<Vec<u8>>) -> i32 {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut request = [0];
     while input.read_exact(&mut request).is_ok() {
-        if request != [1] {
-            return 1;
-        }
-        let reply = inspect().unwrap_or_default();
+        // The same worker can serve requests before and after the preference changes.
+        let all_apps = match request[0] {
+            1 => false,
+            2 => true,
+            _ => return 1,
+        };
+        let reply = inspect(all_apps).unwrap_or_default();
         if reply.len() > LIMIT
             || output
                 .write_all(&(reply.len() as u16).to_le_bytes())

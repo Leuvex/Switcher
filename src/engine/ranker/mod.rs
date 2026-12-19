@@ -1,4 +1,5 @@
 mod compact;
+pub(super) mod context;
 mod network;
 mod options;
 mod tables;
@@ -116,13 +117,22 @@ impl Input<'_> {
         .map(|v| v as f32)
     }
 
-    fn select(&self) -> Option<String> {
+    fn select(&self, history: &[u16; 5]) -> Option<String> {
         let opts = Options::make(self.text, self.base, self.left, &self.search)?;
         let base = opts.words.iter().position(|w| w == self.base)?;
         let features: Vec<_> = (0..opts.words.len())
             .map(|j| self.features(&opts, j))
             .collect();
-        let best = network::select(&features, base);
+        // The context vocabulary folds ё into е. Keep that distinction in the spelling features.
+        let extra = if self.tagged
+            || Word::get(self.key).known()
+            || opts.words.iter().any(|w| w.contains(['ё', 'Ё']))
+        {
+            None
+        } else {
+            context::interactions(&opts.words, self.left, history)
+        };
+        let best = network::select(&features, base, extra.as_deref());
         (best != base).then(|| opts.words[best].clone())
     }
 }
@@ -185,7 +195,7 @@ pub(super) fn refine(
         tagged: engine.tags(&key) != 0,
         search,
     };
-    let Some(target) = data.select() else {
+    let Some(target) = data.select(&input.history) else {
         return base;
     };
     if target == text {
