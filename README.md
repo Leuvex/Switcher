@@ -75,7 +75,7 @@ In a separate test, the Rust engine ran the same 210,119 checks in each mode. En
 
 | Engine | AI off | AI on |
 | :--- | ---: | ---: |
-| Mean time per check | 0.37 ms | 0.50 ms |
+| Mean time per check | 0.36 ms | 0.50 ms |
 | 95th percentile | 1.07 ms | 1.41 ms |
 | Peak working set | 93.8 MiB | 119.0 MiB |
 
