@@ -1,58 +1,141 @@
-# Switcher
+<h1 align="center">Switcher</h1>
+
+<p align="center">
+  <strong>Switches keyboard layouts and fixes typos as you type</strong><br>
+  Russian and English · Works offline
+</p>
+
+<p align="center">
+  <a href="https://github.com/Leuvex/switcher/releases/latest"><img src="https://img.shields.io/github/v/release/Leuvex/switcher?style=for-the-badge&amp;label=Download&amp;color=2255c3&amp;labelColor=193e96&amp;logo=github&amp;logoColor=white" alt="Download the latest release of Switcher"></a>
+  <a href="https://github.com/Leuvex/switcher/wiki/Installation"><img src="https://img.shields.io/badge/Installation-334155?style=for-the-badge" alt="Installation guide"></a>
+  <a href="https://github.com/Leuvex/switcher/wiki/Hotkeys"><img src="https://img.shields.io/badge/Shortcuts-334155?style=for-the-badge" alt="Keyboard shortcuts"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows_10_%7C_11-15579C?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIgMmg5djlIMnptMTEgMGg5djloLTl6TTIgMTNoOXY5SDJ6bTExIDBoOXY5aC05eiIvPjwvc3ZnPg%3D%3D&amp;logoColor=white" alt="Windows 10 / 11">
+  <img src="https://img.shields.io/badge/Rust-383E48?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Local_AI-176655?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIGQ9Ik01IDVoMTR2MTRINXpNOSA5aDZ2Nkg5ek05IDF2NG02LTR2NE05IDE5djRtNi00djRNMSA5aDRtLTQgNmg0bTE0LTZoNG0tNCA2aDQiLz48L3N2Zz4%3D&amp;logoColor=white" alt="Local AI">
+</p>
+
+<div align="center">
 
 **English** · [Русский](README.ru.md)
 
-Switcher automatically switches between Russian and English keyboard layouts on Windows. It fixes words typed in the wrong layout and corrects typos as you type. It works offline.
+</div>
 
-For example, if you type the keys for `hello` with the Russian layout active, Switcher corrects the word and asks Windows to switch to English. At the start of a sentence, the result is `Hello`.
+## Typed `руддщ` instead of `hello`?
 
-Here are a few corrections in the middle of a sentence:
+Press <kbd>Space</kbd>. Switcher corrects the word and switches your keyboard to English. Keep typing in English.
 
-| Before | After |
-|---|---|
-| `recieve` | `receive` |
-| `examlpe` | `example` |
-| `adddress` | `address` |
-| `hELLO` | `Hello` |
-| `hello ,world` | `hello, world` |
+| You type | You get | What changed |
+| :--- | :--- | :--- |
+| `ghbdtn` | `привет` | Keyboard layout |
+| `recieve` | `receive` | Spelling |
+| `hELLO` | `Hello` | Capitalization |
+| `hello ,world` | `hello, world` | Spacing |
+| `they are working on different prodects` | `they are working on different projects` | Word choice |
 
-## Features
+**Want the original back?** Press <kbd>Pause</kbd> right after a correction. To switch the layout of the last word manually, press the same key **before the space**. If your keyboard has no <kbd>Pause</kbd> key, you can [choose a different shortcut](https://github.com/Leuvex/switcher/wiki/Hotkeys).
 
-- Automatic keyboard layout switching and typo correction
-- Capitalization, spacing and punctuation fixes
-- Custom dictionaries and text replacements
-- Per-app exclusions
-- Protection for technical terms
+## How local AI helps
 
-## Installation
+Did you mean **projects** or **products** when you typed `prodects`? In “they are working on different…” Switcher picks **projects**. The model uses up to six preceding words to choose between similar corrections.
 
-Switcher supports Windows 10 (x86 and x64) and Windows 11 (x64).
+Everything runs on your PC. In a test of Switcher 0.3.1 on Windows x64, the Rust engine took **under 2 ms** per word in 95% of 210,119 checks. This excludes the time your editor takes to apply the change.
 
-- **Setup** installs Switcher for your Windows account.
-- **Portable** runs without installation.
+## Which download should I choose?
 
-Switcher runs in the background. Click its system tray icon to open settings. Choose **General → Interface language** to switch between English and Russian. You can also [add a translation](locales/README.md) without rebuilding Switcher.
+Open the [latest release](https://github.com/Leuvex/switcher/releases/latest) and look under **Assets**. For most PCs, choose the file ending in **`Setup-x64.exe`**.
 
-## Privacy
+| Your system | Installer | Portable |
+| :--- | :--- | :--- |
+| Windows 11 or Windows 10, 64-bit | `Setup-x64.exe` | `Portable-x64.zip` |
+| Windows 10, 32-bit | `Setup-x86.exe` | `Portable-x86.zip` |
 
-Switcher processes text locally. It does not log your keystrokes or send data over the internet.
+To run without installing, extract the entire ZIP and open `Switcher.exe`. Click the Switcher icon next to the clock to open settings. To change the language, go to **General → Interface language**.
 
-## Build from source
+<details>
+<summary><strong>See the settings window</strong></summary>
 
-Install Rust, the Windows SDK, and Visual Studio Build Tools with C++ support. Run this command in the project directory:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/en-US/settings-dark.png">
+    <img src="images/en-US/settings-light.png" width="760" alt="Switcher settings in English: keyboard layout, spelling corrections, AI and shortcuts">
+  </picture>
+</p>
+
+[Adjust corrections, sounds and pause duration](https://github.com/Leuvex/switcher/wiki/Settings)
+
+</details>
+
+## Frequently asked questions (FAQ)
+
+<details>
+<summary><strong>Does my text leave my computer?</strong></summary>
+
+No. Switcher checks text locally and sends no text, personal rules or usage statistics to a server. You can use it without an internet connection or an account.
+
+[What Switcher can read](https://github.com/Leuvex/switcher/wiki/Privacy)
+
+</details>
+
+<details>
+<summary><strong>What does Switcher remember when I undo a correction?</strong></summary>
+
+Switcher keeps no history of the sentences you type. It briefly holds the original word and its replacement in memory so you can undo the change. If you enable **Remember corrections undone by shortcut**, pressing <kbd>Pause</kbd> after an automatic correction can block that specific replacement. Review or remove these rules in [Learning](https://github.com/Leuvex/switcher/wiki/Learning).
+
+</details>
+
+<details>
+<summary><strong>Can I turn off AI and keep dictionary checks?</strong></summary>
+
+Yes. Under **General**, clear **Use AI for spelling corrections**. Dictionary checks and keyboard layout switching will still work. To keep AI corrections but ignore surrounding words, clear **Use word context** instead.
+
+</details>
+
+<details>
+<summary><strong>Do I need a dedicated GPU?</strong></summary>
+
+No. The model comes with Switcher and runs on your CPU. You don’t need Python or a separate model download.
+
+</details>
+
+<details>
+<summary><strong>Does Switcher check passwords?</strong></summary>
+
+Switcher skips fields that Windows identifies as password fields. If a website asks you to enter a sensitive code in a plain text box, choose **Pause for 15 minutes** from the tray menu first.
+
+</details>
+
+<details>
+<summary><strong>Can I turn off corrections in just one app?</strong></summary>
+
+Open [Applications](https://github.com/Leuvex/switcher/wiki/Applications) and add the app to your exclusions. If checking is enabled for all apps, turn that option off first. Your saved exclusions will take effect again.
+
+</details>
+
+<details>
+<summary><strong>How do I keep a name or project title exactly as I typed it?</strong></summary>
+
+Add the word to your personal dictionary under **Learning**. You can also set up text replacements there, such as expanding `pls` to `please`. For common technical terms, select **Keep IT terms unchanged** under **General**.
+
+</details>
+
+[User guide](https://github.com/Leuvex/switcher/wiki) · [Troubleshooting](https://github.com/Leuvex/switcher/wiki/Troubleshooting) · [Release history](https://github.com/Leuvex/switcher/releases)
+
+<details>
+<summary><strong>Build from source and contribute</strong></summary>
+
+Install Rust, the Windows SDK and Visual Studio Build Tools with C++ support. Run this command in the project directory:
 
 ```powershell
 cargo build --release --locked
 ```
 
-The build embeds the dictionaries in the executable.
+The build embeds the dictionaries and model in `Switcher.exe`.
 
-## Project guides
+[Add a translation](locales/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Accessibility](ACCESSIBILITY.md)
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Accessibility](ACCESSIBILITY.md)
+</details>
 
-## License
-
-The source code is available under the [MIT License](LICENSE).
-
-[Dictionaries and third-party components](dictionaries/)
+Source code: [MIT](LICENSE). [Dictionary, model and third-party data licenses](dictionaries/NOTICE.txt).
