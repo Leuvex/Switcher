@@ -5,6 +5,16 @@ pub(super) struct Preferences {
     #[serde(default = "legacy_language")]
     pub ui_language: String,
     pub disabled: bool,
+    #[serde(default = "on")]
+    pub use_ai: bool,
+    #[serde(default = "on")]
+    pub ai_context: bool,
+    #[serde(default = "on")]
+    pub learn_retyping: bool,
+    #[serde(default = "on")]
+    pub remember_undo: bool,
+    #[serde(default)]
+    pub dark: bool,
     #[serde(default)]
     pub shortcut: usize,
     #[serde(default)]
@@ -22,6 +32,9 @@ pub(super) struct Preferences {
     removed_defaults: Vec<String>,
     rules: [Vec<String>; 3],
 }
+fn on() -> bool {
+    true
+}
 fn legacy_language() -> String {
     "ru-RU".to_owned()
 }
@@ -30,6 +43,11 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             disabled: false,
+            use_ai: true,
+            ai_context: true,
+            learn_retyping: true,
+            remember_undo: true,
+            dark: false,
             shortcut: 0,
             beep: false,
             sounds: Default::default(),
@@ -108,6 +126,10 @@ impl Preferences {
     pub fn apply(&self, engine: &mut Engine, values: Options) {
         engine.settings.enabled = !self.disabled;
         engine.settings.beep = self.beep;
+        engine.settings.use_ai = self.use_ai;
+        engine.settings.ai_context = self.ai_context;
+        engine.settings.learn_retyping = self.learn_retyping;
+        engine.settings.remember_undo = self.remember_undo;
         engine.settings.toggle_hotkey_if_ignored = self.fallback;
         let [layout, spell] = self.limits.unwrap_or([2, 3]);
         engine.settings.min_word_length = layout.clamp(1, 64);
@@ -250,8 +272,32 @@ impl State {
         self.selection(h);
         true
     }
-    fn translate(&self, h: HWND) {
+    pub(super) fn translate(&self, h: HWND) {
         i18n::captions(h, 102);
+        appearance::tips(h);
+        unsafe {
+            let selected = SendDlgItemMessageW(h, 151, CB_GETCURSEL, 0, 0);
+            SendDlgItemMessageW(h, 151, CB_RESETCONTENT, 0, 0);
+            for (_, key) in PAUSE_OPTIONS {
+                SendDlgItemMessageW(h, 151, CB_ADDSTRING, 0, wide(tr(key)).as_ptr() as isize);
+            }
+            SendDlgItemMessageW(
+                h,
+                151,
+                CB_SETCURSEL,
+                if selected < 0 { 1 } else { selected as usize },
+                0,
+            );
+            label(
+                h,
+                142,
+                tr(if self.until.is_some() {
+                    "general.resume"
+                } else {
+                    "general.start_pause"
+                }),
+            );
+        }
         unsafe {
             let tab_count = SendDlgItemMessageW(h, 150, TCM_GETITEMCOUNT, 0, 0) as usize;
             for (i, name) in [
@@ -301,7 +347,9 @@ impl State {
         }
     }
     pub(super) fn init_pages(&self, h: HWND) {
+        appearance::init(h);
         self.translate(h);
+        appearance::apply(h, self.prefs.as_ref().is_some_and(|p| p.dark));
         unsafe {
             for id in [145, 146] {
                 for n in 1..=64 {
@@ -331,19 +379,28 @@ impl State {
         self.page(h, 0);
     }
     pub(super) fn page(&self, h: HWND, index: usize) {
+        if index > 0 && self.prefs.is_some() {
+            fill_apps(h, if index == 1 { 163 } else { 182 });
+        }
+        self.show_page(h, index);
+        self.refresh_lists(h);
+    }
+    pub(super) fn show_page(&self, h: HWND, index: usize) {
+        appearance::dismiss(h);
         unsafe {
-            if index > 0 && self.prefs.is_some() {
-                fill_apps(h, if index == 1 { 163 } else { 182 });
-            }
             SendDlgItemMessageW(h, 150, TCM_SETCURSEL, index, 0);
             for id in (120..=128)
-                .chain([130, 133, 134, 135])
+                .chain([151, 134, 135])
                 .chain(136..=149)
                 .chain(160..=165)
                 .chain(170..=179)
                 .chain(182..=190)
+                .chain(220..=224)
+                .chain(230..=234)
             {
-                let page = if id >= 170 {
+                let page = if id >= 220 {
+                    0
+                } else if id >= 170 {
                     2
                 } else if id >= 160 {
                     1
@@ -351,13 +408,26 @@ impl State {
                     0
                 };
                 let visible = page == index
+                    && (self.prefs.is_some() || !matches!(id, 220..=224 | 232))
                     && !(matches!(id, 175 | 176) && kind(h) == 0)
                     && !(id == 126 && self.profile.is_some())
                     && (!matches!(id, 127 | 128 | 134 | 136..=138) || self.prefs.is_some());
-                ShowWindow(GetDlgItem(h, id), if visible { SW_SHOWNA } else { SW_HIDE });
+                let visible = visible && (switcher::engine::HAS_MODEL || !matches!(id, 220 | 221));
+                let how = if visible { SW_SHOWNA } else { SW_HIDE };
+                ShowWindow(GetDlgItem(h, id), how);
+                let help = GetDlgItem(h, id + 400);
+                if !help.is_null() {
+                    ShowWindow(help, how);
+                }
             }
+            use windows_sys::Win32::Graphics::Gdi::*;
+            RedrawWindow(
+                h,
+                null_mut(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            );
         }
-        self.refresh_lists(h);
     }
     fn refresh_lists(&self, h: HWND) {
         let Some(prefs) = &self.prefs else { return };
@@ -434,6 +504,11 @@ impl State {
                 }
                 next.limits.get_or_insert([2, 3])[(id - 145) as usize] = selected as usize + 1;
             }
+            220 => next.use_ai = !next.use_ai,
+            221 => next.ai_context = !next.ai_context,
+            222 => next.learn_retyping = !next.learn_retyping,
+            223 => next.remember_undo = !next.remember_undo,
+            224 => next.dark = !next.dark,
             134 => next.fallback = !next.fallback,
             149 => next.devops = !next.devops,
             144 => next.beep = !next.beep,
@@ -491,7 +566,17 @@ impl State {
                             c.is_ascii_alphabetic() || matches!(c,'а'..='я'|'А'..='Я'|'ё'|'Ё')
                         })
                 };
-                if !word(&from) || k != 0 && !word(&to) {
+                let valid = |s: &str| {
+                    word(s) || k == 2 && s.split_once(' ').is_some_and(|(a, b)| word(a) && word(b))
+                };
+                if k == 2
+                    && (from.contains(' ') || to.contains(' '))
+                    && switcher::norm(&from.replace(' ', ""))
+                        != switcher::norm(&to.replace(' ', ""))
+                {
+                    return warn(tr("rules.spacing"));
+                }
+                if !valid(&from) || k != 0 && !valid(&to) {
                     return warn(tr("rules.letters"));
                 }
                 let key = switcher::norm(&from);
@@ -537,9 +622,12 @@ impl State {
             self.sync(h);
             return warn(tr("errors.save"));
         }
-        if id == 186 {
+        if matches!(id, 178 | 185 | 186 | 222 | 223 | 140) {
             self.rejections = Default::default();
-            self.shared.rejected.lock().unwrap().take();
+            *self.shared.rejected.lock().unwrap() = Default::default();
+        }
+        if id == 224 {
+            appearance::apply(h, next.dark);
         }
         self.enabled = !next.disabled;
         self.prefs = Some(next);
@@ -557,15 +645,19 @@ impl State {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Rejections {
-    counts: std::collections::HashMap<String, u8>,
+    counts: std::collections::HashMap<blake3::Hash, u8>,
     pending: Option<String>,
 }
 
 impl Rejections {
     fn record(&mut self, word: &str) {
-        let count = self.counts.entry(word.to_owned()).or_default();
+        let key = blake3::hash(word.as_bytes());
+        if self.counts.len() >= 512 && !self.counts.contains_key(&key) {
+            self.counts.clear();
+        }
+        let count = self.counts.entry(key).or_default();
         *count = count.saturating_add(1);
         if *count == 3 {
             self.pending = Some(word.to_owned());
@@ -574,6 +666,23 @@ impl Rejections {
 }
 
 impl Preferences {
+    fn feedback(&mut self, counts: &mut Rejections, from: &str, to: &str, retyped: bool) -> bool {
+        if self.disabled || (retyped && !self.learn_retyping) || (!retyped && !self.remember_undo) {
+            return false;
+        }
+        let mut changed = !retyped && self.reject(from, to);
+        if self.learn_retyping {
+            counts.record(from);
+            if let Some(word) = counts.pending.take() {
+                if word.contains(' ') {
+                    changed |= self.reject(from, to);
+                } else {
+                    changed |= self.keep_word(&word);
+                }
+            }
+        }
+        changed
+    }
     fn reject(&mut self, from: &str, to: &str) -> bool {
         let row = format!("{from} → {to}");
         if self.rules[2].iter().any(|r| switcher::norm(r) == row) {
@@ -606,26 +715,23 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn learn_undo(&mut self, h: HWND) -> io::Result<Option<String>> {
-        let Some((from, to)) = self.shared.rejected.lock().unwrap().take() else {
-            return Ok(None);
-        };
+    pub(super) fn learn_undo(&mut self, h: HWND) -> io::Result<()> {
+        let mut queued = std::mem::take(&mut self.shared.rejected.lock().unwrap().queue);
+        if queued.is_empty() {
+            return Ok(());
+        }
         let Some(mut next) = self.prefs.clone() else {
-            return Ok(None);
+            return Ok(());
         };
-        if next.reject(&from, &to) {
+        let mut counts = self.rejections.clone();
+        let mut changed = false;
+        while let Some(item) = queued.pop_front() {
+            changed |= next.feedback(&mut counts, &item.from, &item.to, item.retyped);
+        }
+        if changed {
             self.save_learning(h, next)?;
         }
-        self.rejections.record(&from);
-        Ok(self.rejections.pending.take())
-    }
-
-    pub(super) fn confirm_word(&mut self, h: HWND, word: &str) -> io::Result<()> {
-        if let Some(mut next) = self.prefs.clone()
-            && next.keep_word(word)
-        {
-            self.save_learning(h, next)?;
-        }
+        self.rejections = counts;
         Ok(())
     }
 }

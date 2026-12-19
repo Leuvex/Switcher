@@ -1,9 +1,9 @@
 use crate::lexicon::{bucket, keys};
-use std::io;
+use std::{borrow::Cow, io};
 const HEADER: usize = (crate::lexicon::BUCKETS + 1) * 4;
-pub struct Index(Vec<u8>);
+pub struct Index(Cow<'static, [u8]>);
 impl Index {
-    pub fn open(data: Vec<u8>) -> io::Result<Self> {
+    pub fn open(data: Cow<'static, [u8]>) -> io::Result<Self> {
         if data.len() < HEADER || !(data.len() - HEADER).is_multiple_of(3) {
             return Err(io::Error::other("invalid index size"));
         }
@@ -21,7 +21,7 @@ impl Index {
         }
         Ok(Self(data))
     }
-    pub fn lookup(&self, w: &str, words: &str, offsets: &[usize]) -> Vec<usize> {
+    pub fn lookup(&self, w: &str) -> (Vec<usize>, Vec<u64>) {
         let mut query = Vec::new();
         keys(w, |key| query.push(key));
         query.sort_unstable();
@@ -38,17 +38,12 @@ impl Index {
         }
         ids.sort_unstable();
         ids.dedup();
-        // Bucket collisions must never introduce candidates into the ranking.
-        ids.retain(|&id| {
-            let Some(&end) = offsets.get(id + 1) else {
-                return false;
-            };
-            let mut found = false;
-            keys(&words[offsets[id]..end - 1], |k| {
-                found |= query.binary_search(&k).is_ok()
-            });
-            found
-        });
-        ids
+        (ids, query)
+    }
+    // Check collisions only for candidates that survive the distance filter.
+    pub fn matches(query: &[u64], word: &str) -> bool {
+        let mut found = false;
+        keys(word, |k| found |= query.binary_search(&k).is_ok());
+        found
     }
 }

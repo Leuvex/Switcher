@@ -1,4 +1,4 @@
-use std::{fs, io, path::Path};
+use std::{borrow::Cow, fs, io, path::Path};
 pub struct Package<'a> {
     root: Option<&'a Path>,
     meta: serde_json::Value,
@@ -29,13 +29,13 @@ impl<'a> Package<'a> {
         }
         Ok(Self { root: None, meta })
     }
-    pub(crate) fn read(&self, name: &str) -> io::Result<Vec<u8>> {
+    pub(crate) fn read(&self, name: &str) -> io::Result<Cow<'static, [u8]>> {
         let data = if let Some(root) = self.root {
-            fs::read(root.join(name))?
+            Cow::Owned(fs::read(root.join(name))?)
         } else {
             macro_rules! resource {
                 ($file:literal) => {
-                    include_bytes!(concat!(env!("OUT_DIR"), "/", $file)).to_vec()
+                    Cow::Borrowed(&include_bytes!(concat!(env!("OUT_DIR"), "/", $file))[..])
                 };
             }
             match name {

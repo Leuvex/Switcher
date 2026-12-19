@@ -3,6 +3,7 @@ mod backup;
 mod catalog;
 mod i18n;
 use i18n::tr;
+mod appearance;
 mod hotkey;
 mod learning;
 mod preferences;
@@ -39,6 +40,19 @@ use windows_sys::{
 
 const TRAY: u32 = WM_APP + 1;
 const OPEN: i32 = 132;
+const PAUSE_OPTIONS: [(u32, &str); 5] = [
+    (5, "general.five"),
+    (15, "general.quarter"),
+    (30, "general.half"),
+    (60, "general.hour"),
+    (120, "general.two_hours"),
+];
+
+fn pause_minutes(h: HWND) -> Option<u32> {
+    let index = unsafe { SendDlgItemMessageW(h, 151, CB_GETCURSEL, 0, 0) };
+    PAUSE_OPTIONS.get(index as usize).map(|p| p.0)
+}
+
 const PAUSE: i32 = 130;
 const EXIT: i32 = 131;
 const HOUR: i32 = 133;
@@ -66,7 +80,7 @@ const SETTINGS_DIR: i32 = 192;
 const RESTART: i32 = 193;
 const WATCH: usize = 4;
 struct SharedEngine {
-    rejected: std::sync::Mutex<Option<(String, String)>>,
+    rejected: std::sync::Mutex<system::uia::Feedback>,
     sounds: std::sync::Mutex<sound::Options>,
     engine: std::sync::Mutex<Engine>,
 }
@@ -246,6 +260,22 @@ impl State {
             EnableWindow(GetDlgItem(h, 149), self.prefs.is_some().into());
             CheckDlgButton(h, 149, self.prefs.as_ref().is_some_and(|p| p.devops).into());
             CheckDlgButton(h, 140, self.enabled.into());
+            if let Some(p) = &self.prefs {
+                for (id, flag) in [
+                    (220, p.use_ai),
+                    (221, p.ai_context),
+                    (222, p.learn_retyping),
+                    (223, p.remember_undo),
+                    (224, p.dark),
+                ] {
+                    CheckDlgButton(h, id, flag.into());
+                }
+                EnableWindow(GetDlgItem(h, 220), self.options.spelling.into());
+                EnableWindow(
+                    GetDlgItem(h, 221),
+                    (p.use_ai && self.options.spelling).into(),
+                );
+            }
             let settings = self.shared.current().settings.clone();
             for (id, len) in [
                 (145, settings.min_word_length),
@@ -259,7 +289,17 @@ impl State {
                 (self.enabled && !paused && self.options.layout && self.prefs.is_some()).into(),
             );
             CheckDlgButton(h, 144, settings.beep.into());
-            EnableWindow(GetDlgItem(h, 142), paused.into());
+            EnableWindow(GetDlgItem(h, 151), (self.enabled && !paused).into());
+            EnableWindow(GetDlgItem(h, 142), (self.enabled || paused).into());
+            label(
+                h,
+                142,
+                tr(if paused {
+                    "general.resume"
+                } else {
+                    "general.start_pause"
+                }),
+            );
         }
         let status = if self.system.is_none() {
             tr("status.handler").into()
@@ -358,8 +398,15 @@ impl State {
                 self.system.take();
                 unsafe { PostQuitMessage(if id == RESTART { RESTART } else { 0 }) }
             }
-            134 | 140 | 144 | 149 | 164 | 165 | 177 | 178 | 185 | 186 => self.change(h, id),
-            142 => self.pause(h, 0),
+            220..=224 | 134 | 140 | 144 | 149 | 164 | 165 | 177 | 178 | 185 | 186 => {
+                self.change(h, id)
+            }
+            142 if self.until.is_some() => self.pause(h, 0),
+            142 if self.enabled => {
+                if let Some(minutes) = pause_minutes(h) {
+                    self.pause(h, minutes);
+                }
+            }
             PAUSE => self.pause(h, 15),
             HOUR => self.pause(h, 60),
             _ if self.until.is_some() || !self.enabled => (),
@@ -485,6 +532,22 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: usize, lp: isize) -> isi
     })
 }
 fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+    if msg == WM_SETTINGCHANGE && wp == SPI_SETHIGHCONTRAST as usize {
+        let theme = STATE.with(|s| {
+            s.try_borrow()
+                .ok()?
+                .as_ref()?
+                .prefs
+                .as_ref()
+                .map(|p| p.dark)
+        });
+        if let Some(dark) = theme {
+            appearance::apply(h, dark);
+        }
+    }
+    if let Some(result) = appearance::handle(h, msg, wp, lp) {
+        return result;
+    }
     if msg == WM_COMMAND && (wp == PROGRAM_DIR as usize || wp == SETTINGS_DIR as usize) {
         let dir = if wp == PROGRAM_DIR as usize {
             std::env::current_exe()
@@ -547,27 +610,8 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
                 .as_mut()
                 .map(|s| s.learn_undo(h))
         });
-        match result {
-            Some(Ok(Some(word))) => {
-                let question = wide(&tr("rules.ask").replace("{word}", &word));
-                if unsafe {
-                    MessageBoxW(
-                        h,
-                        question.as_ptr(),
-                        wide(tr("rules.personal")).as_ptr(),
-                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-                    )
-                } == IDYES
-                    && STATE.with_borrow_mut(|s| {
-                        s.as_mut()
-                            .is_some_and(|s| s.confirm_word(h, &word).is_err())
-                    })
-                {
-                    error(tr("errors.word"));
-                }
-            }
-            Some(Err(_)) => error(tr("errors.rejection")),
-            _ => (),
+        if let Some(Err(_)) = result {
+            label(h, 113, tr("errors.rejection"));
         }
     }
     if msg == WM_COMMAND && wp == 186 && !learning::confirm_reset(h) {
@@ -614,7 +658,6 @@ fn dispatch(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
             WM_INITDIALOG => {
                 unsafe {
                     SetPropW(h, WINDOW_MARKER, h);
-                    EnableThemeDialogTexture(h, ETDT_ENABLE | ETDT_USETABTEXTURE);
                 }
                 s.init_pages(h);
                 if s.prefs.is_some() {
@@ -838,7 +881,7 @@ fn start(store: Option<PathBuf>) -> Result<bool, String> {
                 };
             }
             unsafe {
-                if IsDialogMessageW(h, &m) == 0 {
+                if !appearance::before_message(h, &m) && IsDialogMessageW(h, &m) == 0 {
                     TranslateMessage(&m);
                     DispatchMessageW(&m);
                 }

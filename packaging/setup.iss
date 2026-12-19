@@ -7,7 +7,7 @@ VersionInfoVersion={#Version}.0
 VersionInfoDescription=Switcher Setup ({#Arch})
 DefaultDirName={localappdata}\Programs\Switcher
 PrivilegesRequired=lowest
-DisableDirPage=no
+DisableDirPage=auto
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 DisableReadyPage=no
@@ -60,6 +60,8 @@ ru.StartupGroup=Автозапуск:
 en.StartupGroup=Startup:
 ru.Launch=Запустить &Switcher
 en.Launch=Launch &Switcher
+ru.UpgradePath=Чтобы обновить Switcher, используйте папку установленной версии:
+en.UpgradePath=To update Switcher, use the existing installation folder:
 ru.Existing=В этой папке уже есть другая копия Switcher. Выберите другую папку.
 en.Existing=This folder already contains another copy of Switcher. Choose a different folder.
 ru.Conflict=В Windows уже настроен автозапуск другой версии Switcher. Вернитесь назад и снимите флажок автозапуска.
@@ -93,6 +95,13 @@ var
   Existing: String;
 begin
   Result := '';
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{70E20395-F2F0-4F39-B305-21CE521825CD}_is1', 'InstallLocation', Existing) and
+    FileExists(AddBackslash(Existing) + 'Switcher.exe') and
+    (CompareText(RemoveBackslashUnlessRoot(Existing), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then
+  begin
+    Result := CustomMessage('UpgradePath') + ' ' + Existing;
+    Exit;
+  end;
   if FileExists(ExpandConstant('{app}\Switcher.exe')) and
     (not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{70E20395-F2F0-4F39-B305-21CE521825CD}_is1', 'InstallLocation', Existing)
      or (CompareText(RemoveBackslashUnlessRoot(Existing), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0)) then

@@ -39,7 +39,7 @@ pub(super) fn render(
         }
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
         SendMessageW(list, LB_SETHORIZONTALEXTENT, 1200, 0);
-        let stops = [72i32, 228];
+        let stops = [90i32, 313];
         SendMessageW(list, LB_SETTABSTOPS, 2, stops.as_ptr() as isize);
         let mut add = |kind: &str, body: &str, scope: &str, key: usize| {
             let line = format!("{kind}\t{body}\t{scope}");

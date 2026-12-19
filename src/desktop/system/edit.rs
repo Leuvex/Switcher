@@ -188,6 +188,14 @@ fn correct(
     if consume_manual(&mut *MANUAL.lock().ok()?, h as usize, &before) {
         return None;
     }
+    if matches!(before.last(), Some(32 | 160)) && listener.armed() {
+        if snapshot(pid, h)? != before || !valid() {
+            return None;
+        }
+        if listener.restored(target, epoch, &before) {
+            return None;
+        }
+    }
     let (start, replacement, d) = correction(&before, decide)?;
     let end = before.len();
     if start + replacement.len() - 1 > send(h, EM_GETLIMITTEXT, 0, 0)?
@@ -215,7 +223,7 @@ fn correct(
     }
     if matches!(before.last(), Some(32 | 160)) {
         let original = String::from_utf16(&before[start..end - 1]).ok()?;
-        listener.remember(target, epoch, &actual, original, &d);
+        listener.remember(target, epoch, &actual, &before, original, &d);
     }
     if matches!(
         d.action,

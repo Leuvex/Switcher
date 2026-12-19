@@ -1,4 +1,7 @@
+mod retype;
 use super::{STOP, SharedEngine, class, encode::encode, guard, legacy_running};
+pub(in crate::desktop) use retype::Feedback;
+use retype::Location;
 use std::{
     io,
     mem::size_of,
@@ -477,6 +480,21 @@ fn attempt(
     if !valid() {
         return None;
     }
+    let location = || Location {
+        pid: target.pid,
+        child: target.child as usize,
+        epoch: version,
+        generation,
+    };
+    if manual.is_none() && shared.rejected.lock().ok()?.armed() {
+        if !valid() || probe(&target, native)? != before || !valid() {
+            return None;
+        }
+        if shared.rejected.lock().ok()?.restored(location(), &before) {
+            *last = None;
+            return Some(());
+        }
+    }
     let previous = last.take();
     let undo = previous
         .as_ref()
@@ -546,6 +564,15 @@ fn attempt(
     {
         return None;
     }
+    if manual.is_none() && shared.current().settings.learn_retyping {
+        shared.rejected.lock().ok()?.track(
+            location(),
+            &before,
+            action.action,
+            &action.original,
+            text.trim_end(),
+        );
+    }
     if after.offset.is_some() && (manual.is_none() || undo.is_none()) {
         *last = Some(Last {
             automatic: manual.is_none().then_some(action.action),
@@ -561,9 +588,13 @@ fn attempt(
     } else if manual.is_some()
         && let Some(prior) = undo
         && let Some(kind) = prior.automatic
-        && let Some(pair) = rejected_pair(kind, &prior.original, &prior.changed)
+        && shared.current().settings.remember_undo
     {
-        *shared.rejected.lock().unwrap() = Some(pair);
+        shared
+            .rejected
+            .lock()
+            .ok()?
+            .undo(kind, &prior.original, &prior.changed);
     }
     super::feedback(shared, action.action);
     let fallback = shared.current().settings.toggle_hotkey_if_ignored;
@@ -575,13 +606,35 @@ pub(super) struct Listener(
     Arc<AtomicU64>,
     Option<std::thread::JoinHandle<()>>,
     std::sync::mpsc::SyncSender<Last>,
+    Arc<SharedEngine>,
 );
 impl Listener {
+    fn location(target: &guard::Focus, epoch: u64) -> Location {
+        Location {
+            pid: target.pid,
+            child: target.child as usize,
+            epoch,
+            generation: super::edit::focus_generation(),
+        }
+    }
+    pub(super) fn armed(&self) -> bool {
+        self.3.rejected.lock().unwrap().armed()
+    }
+    pub(super) fn restored(&self, target: &guard::Focus, epoch: u64, before: &[u16]) -> bool {
+        native_snapshot(before).is_some_and(|s| {
+            self.3
+                .rejected
+                .lock()
+                .unwrap()
+                .restored(Self::location(target, epoch), &s)
+        })
+    }
     pub(super) fn remember(
         &self,
         target: &guard::Focus,
         epoch: u64,
         after: &[u16],
+        before: &[u16],
         original: String,
         decision: &switcher::engine::Decision,
     ) {
@@ -590,6 +643,17 @@ impl Listener {
         };
         if after.suffix.is_none() {
             return;
+        }
+        if self.3.current().settings.learn_retyping
+            && let Some(before) = native_snapshot(before)
+        {
+            self.3.rejected.lock().unwrap().track(
+                Self::location(target, epoch),
+                &before,
+                decision.action,
+                &original,
+                &decision.text,
+            );
         }
         let _ = self.2.try_send(Last {
             automatic: Some(decision.action),
@@ -620,6 +684,7 @@ pub(super) fn start(
     let stop = Arc::new(AtomicU64::new(0));
     let signal = stop.clone();
     let (edits, received) = std::sync::mpsc::sync_channel(1);
+    let native_shared = shared.clone();
     let worker = std::thread::Builder::new()
         .name("caret".into())
         .spawn(move || {
@@ -638,6 +703,22 @@ pub(super) fn start(
                     prepared = Some(state);
                     prepare_browser(&shared);
                 }
+                if shared.rejected.lock().unwrap().tracking() {
+                    let cancel = version % 2 == 1
+                        || [
+                            VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_TAB, VK_RETURN,
+                            VK_DELETE, VK_LBUTTON, VK_RBUTTON, VK_CONTROL, VK_MENU, VK_LWIN,
+                            VK_RWIN,
+                        ]
+                        .into_iter()
+                        .any(pressed);
+                    shared.rejected.lock().unwrap().keys(
+                        version,
+                        state.1,
+                        pressed(VK_BACK),
+                        cancel,
+                    );
+                }
                 let space = pressed(VK_SPACE);
                 if space && !space_down {
                     last = None;
@@ -647,6 +728,11 @@ pub(super) fn start(
                     last = Some(edit);
                 }
                 if let Ok(request) = requests.try_recv() {
+                    shared
+                        .rejected
+                        .lock()
+                        .unwrap()
+                        .keys(version, state.1, false, true);
                     pending = Some(request);
                 }
                 if version % 2 == 1 {
@@ -688,5 +774,5 @@ pub(super) fn start(
                 std::thread::sleep(Duration::from_millis(12));
             }
         })?;
-    Ok(Listener(stop, Some(worker), edits))
+    Ok(Listener(stop, Some(worker), edits, native_shared))
 }

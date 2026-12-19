@@ -1,3 +1,6 @@
+#[cfg(switcher_model)]
+mod ranker;
+pub const HAS_MODEL: bool = cfg!(switcher_model);
 use crate::{
     index::Index,
     norm,
@@ -53,7 +56,7 @@ pub struct Engine {
     pub using_previous: bool,
     pub settings: crate::settings::Settings,
     pub personal: crate::rules::Rules,
-    lex: fst::Map<Vec<u8>>,
+    lex: fst::Map<std::borrow::Cow<'static, [u8]>>,
     forms: String,
     words: String,
     offsets: Vec<usize>,
@@ -419,7 +422,9 @@ impl Engine {
         Self::load(crate::package::Package::bundled()?)
     }
     fn load(package: crate::package::Package<'_>) -> Result<Self, Error> {
-        let read = |n: &str| String::from_utf8(package.read(n)?).map_err(std::io::Error::other);
+        let read = |n: &str| {
+            String::from_utf8(package.read(n)?.into_owned()).map_err(std::io::Error::other)
+        };
         let words = read("words.txt")?;
         if !words.ends_with('\n') || words.lines().any(|word| word.is_empty()) {
             return Err("invalid dictionary word list".into());
@@ -894,9 +899,6 @@ impl Engine {
                 .unwrap_or(k)
         }
     }
-    fn candidates(&self, k: &str) -> Vec<usize> {
-        self.index.lookup(k, &self.words, &self.offsets)
-    }
     fn best(&self, k: &str) -> Option<(f64, &str)> {
         self.search(k, false).winner()
     }
@@ -926,7 +928,8 @@ impl Engine {
         let query = Query::new(k);
         let ru = russian(k);
         let mut matching: Option<Candidate<'_>> = None;
-        for id in self.candidates(k) {
+        let (ids, keys) = self.index.lookup(k);
+        for id in ids {
             let Some(&end) = self.offsets.get(id + 1) else {
                 continue;
             };
@@ -934,8 +937,8 @@ impl Engine {
             if w.chars().count().abs_diff(n) > 2 || russian(w) != ru {
                 continue;
             }
-            let cost = query.distance(w);
-            if cost > if deep { 3.0 } else { 1.9 } {
+            let cost = query.bounded_distance(w, if deep { 6 } else { 3 });
+            if cost > if deep { 3.0 } else { 1.9 } || !Index::matches(&keys, w) {
                 continue;
             }
             let rank = self.rank(w);
@@ -1046,10 +1049,13 @@ impl Engine {
         input: &EditContext,
         caps_lock: bool,
     ) -> Decision {
-        let mut d = self.edit_word(app, input);
+        let mut evidence = Search::default();
+        let mut d = self.edit_word(app, input, &mut evidence);
         if d.action == Action::Switch {
             self.finish_switch(app, input, caps_lock, &mut d);
         }
+        #[cfg(switcher_model)]
+        let mut d = ranker::refine(self, app, input, caps_lock, d, evidence);
         let raw = input.word.trim_end_matches(['.', ',', '!', '?']);
         let key = norm(raw);
         if self.settings.enabled
@@ -1214,7 +1220,12 @@ impl Engine {
             reason: "layout keys",
         })
     }
-    fn edit_word(&self, app: &str, input: &EditContext) -> Decision {
+    fn edit_word<'a>(
+        &'a self,
+        app: &str,
+        input: &EditContext,
+        evidence: &mut Search<'a>,
+    ) -> Decision {
         let (left, right) = (input.left.as_str(), input.word.as_str());
         if !self.settings.enabled {
             return Decision::keep(right, "disabled");
@@ -1269,7 +1280,7 @@ impl Engine {
                 left: left.to_owned(),
                 word: stem.to_owned(),
             };
-            let mut d = self.edit_word(app, &plain);
+            let mut d = self.edit_word(app, &plain, evidence);
             d.text.push_str(&right[stem.len()..]);
             return d;
         }
@@ -1310,6 +1321,12 @@ impl Engine {
             && !custom(right)
             && let Some(text) = self.repair_pair(left, right)
         {
+            let pair = norm(&format!("{left} {right}"));
+            if self.personal.blocked(&pair, &text)
+                || scoped.is_some_and(|r| r.blocked(&pair, &text))
+            {
+                return Decision::keep(right, "blocked pair");
+            }
             if !self.settings.fix_spaces {
                 return Decision::keep(right, "pair correction disabled");
             }
@@ -1319,7 +1336,7 @@ impl Engine {
                 reason: "space between words",
             };
         }
-        let d = self.scoped_word(right, None, scoped, left);
+        let d = self.scoped_with_search(right, None, scoped, left, Some(evidence));
         if d.action == Action::Switch
             && letters(left)
             && right.chars().count() >= 4
@@ -1365,6 +1382,16 @@ impl Engine {
         local: Option<&crate::rules::Rules>,
         left: &str,
     ) -> Decision {
+        self.scoped_with_search(raw, ctx, local, left, None)
+    }
+    fn scoped_with_search<'a>(
+        &'a self,
+        raw: &str,
+        ctx: Option<Layout>,
+        local: Option<&crate::rules::Rules>,
+        left: &str,
+        evidence: Option<&mut Search<'a>>,
+    ) -> Decision {
         if raw.len() > 256 {
             return Decision::keep(raw, "long token");
         }
@@ -1399,7 +1426,7 @@ impl Engine {
             } else {
                 String::new()
             };
-            self.standard_word(raw, ctx, &previous)
+            self.standard_word(raw, ctx, &previous, evidence)
         };
         let enabled = match result.action {
             Action::Switch => {
@@ -1435,7 +1462,13 @@ impl Engine {
         }
         result
     }
-    fn standard_word(&self, raw: &str, ctx: Option<Layout>, left: &str) -> Decision {
+    fn standard_word<'a>(
+        &'a self,
+        raw: &str,
+        ctx: Option<Layout>,
+        left: &str,
+        evidence: Option<&mut Search<'a>>,
+    ) -> Decision {
         if raw.len() > 256 {
             return Decision::keep(raw, "long token");
         }
@@ -1702,7 +1735,11 @@ impl Engine {
                 .recognition
                 .get(&k)
                 .is_none_or(|tags| tags & (NONSTANDARD | NAME | WIKIPEDIA) != NONSTANDARD);
-        let a = self.search_in_context(&k, possible_name, left).winner();
+        let search = self.search_in_context(&k, possible_name, left);
+        let a = search.winner();
+        if let Some(slot) = evidence {
+            *slot = search;
+        }
         let b = if n >= self.settings.min_word_length && self.allow_alt_search(orig, &k, &alt) {
             self.alternate(&alt, capitalized).winner()
         } else {

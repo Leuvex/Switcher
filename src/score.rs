@@ -79,6 +79,7 @@ fn gap(w: &[char], i: usize, insert: bool) -> u16 {
 pub struct Query {
     text: Vec<char>,
     costs: [[u16; 64]; 20],
+    deletions: [u16; 20],
 }
 fn col(c: char) -> usize {
     match c {
@@ -98,9 +99,20 @@ impl Query {
                 }
             }
         }
-        Self { text, costs }
+        let mut deletions = [0; 20];
+        for (i, del) in deletions.iter_mut().enumerate().take(text.len()) {
+            *del = gap(&text, i, false);
+        }
+        Self {
+            text,
+            costs,
+            deletions,
+        }
     }
     pub fn distance(&self, word: &str) -> f64 {
+        self.bounded_distance(word, 40)
+    }
+    pub(crate) fn bounded_distance(&self, word: &str, gaps: usize) -> f64 {
         let a = &self.text;
         let mut buf = ['\0'; 20];
         let mut n = 0;
@@ -112,17 +124,24 @@ impl Query {
             n += 1
         }
         let b = &buf[..n];
-        let mut d = [[0u16; 21]; 21];
+        // Every insertion or deletion costs at least 10. Keep only cells
+        // reachable within the gap budget, including the path to the endpoint.
+        let mut d = [[10000u16; 21]; 21];
+        d[0][0] = 0;
+        let below = (gaps + a.len()).saturating_sub(n) / 2;
+        let above = (gaps + n).saturating_sub(a.len()) / 2;
+        let mut columns = [0; 20];
         let mut ins = [0; 20];
         for j in 0..n {
+            columns[j] = col(b[j]);
             ins[j] = gap(b, j, true);
             d[0][j + 1] = d[0][j] + ins[j]
         }
         for i in 0..a.len() {
-            let del = gap(a, i, false);
+            let del = self.deletions[i];
             d[i + 1][0] = d[i][0] + del;
-            for j in 0..n {
-                let mut v = (d[i][j] + self.costs[i][col(b[j])])
+            for j in i.saturating_sub(below)..n.min(i + above + 1) {
+                let mut v = (d[i][j] + self.costs[i][columns[j]])
                     .min(d[i + 1][j] + ins[j])
                     .min(d[i][j + 1] + del);
                 if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
@@ -132,8 +151,8 @@ impl Query {
                     v = v.min(
                         d[i - 1][j - 1]
                             + 12
-                            + self.costs[i - 1][col(b[j])]
-                            + self.costs[i][col(b[j - 1])],
+                            + self.costs[i - 1][columns[j]]
+                            + self.costs[i][columns[j - 1]],
                     );
                 }
                 if i >= 2
