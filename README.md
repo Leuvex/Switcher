@@ -5,27 +5,45 @@
   Russian and English · Works offline
 </p>
 
-<p align="center">
-  <a href="https://github.com/Leuvex/switcher/releases/latest"><img src="https://img.shields.io/github/v/release/Leuvex/switcher?style=for-the-badge&amp;label=Download&amp;color=2255c3&amp;labelColor=193e96&amp;logo=github&amp;logoColor=white" alt="Download the latest release of Switcher"></a>
-  <a href="https://github.com/Leuvex/switcher/wiki/Installation"><img src="https://img.shields.io/badge/Installation-334155?style=for-the-badge" alt="Installation guide"></a>
-  <a href="https://github.com/Leuvex/switcher/wiki/Hotkeys"><img src="https://img.shields.io/badge/Shortcuts-334155?style=for-the-badge" alt="Keyboard shortcuts"></a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Windows_10_%7C_11-15579C?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIgMmg5djlIMnptMTEgMGg5djloLTl6TTIgMTNoOXY5SDJ6bTExIDBoOXY5aC05eiIvPjwvc3ZnPg%3D%3D&amp;logoColor=white" alt="Windows 10 / 11">
-  <img src="https://img.shields.io/badge/Rust-383E48?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust">
-  <img src="https://img.shields.io/badge/Local_AI-176655?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIGQ9Ik01IDVoMTR2MTRINXpNOSA5aDZ2Nkg5ek05IDF2NG02LTR2NE05IDE5djRtNi00djRNMSA5aDRtLTQgNmg0bTE0LTZoNG0tNCA2aDQiLz48L3N2Zz4%3D&amp;logoColor=white" alt="Local AI">
-</p>
-
 <div align="center">
 
 **English** · [Русский](README.ru.md)
 
 </div>
 
-## Typed `руддщ` instead of `hello`?
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows_10_%7C_11-0969da?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIgMmg5djlIMnptMTEgMGg5djloLTl6TTIgMTNoOXY5SDJ6bTExIDBoOXY5aC05eiIvPjwvc3ZnPg%3D%3D&amp;logoColor=white" alt="Windows 10 / 11">
+  <img src="https://img.shields.io/badge/Rust-3d444d?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Local_AI-1a7f37?style=flat-square&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIGQ9Ik01IDVoMTR2MTRINXpNOSA5aDZ2Nkg5ek05IDF2NG02LTR2NE05IDE5djRtNi00djRNMSA5aDRtLTQgNmg0bTE0LTZoNG0tNCA2aDQiLz48L3N2Zz4%3D&amp;logoColor=white" alt="Local AI">
+</p>
 
-Press <kbd>Space</kbd>. Switcher corrects the word and switches your keyboard to English. Keep typing in English.
+<p align="center">
+  <a href="https://github.com/Leuvex/switcher/releases/latest"><img src="https://img.shields.io/github/v/release/Leuvex/switcher?style=for-the-badge&amp;label=Download&amp;color=1a7f37&amp;labelColor=116329&amp;logo=github&amp;logoColor=white" alt="Download the latest release of Switcher"></a>
+  <a href="https://github.com/Leuvex/switcher/wiki/Installation"><img src="https://img.shields.io/badge/Installation-3d444d?style=for-the-badge" alt="Installation guide"></a>
+  <a href="https://github.com/Leuvex/switcher/wiki/Hotkeys"><img src="https://img.shields.io/badge/Shortcuts-3d444d?style=for-the-badge" alt="Keyboard shortcuts"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="images/en-US/typing-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="images/en-US/typing-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="images/en-US/typing-dark.gif">
+    <img src="images/en-US/typing-light.gif" width="912" alt="Switcher changes руддщ to Hello, corrects recieve to receive and picks hotel from the surrounding words.">
+  </picture>
+</p>
+
+## Corrections as you type
+
+Type `руддщ` and press <kbd>Space</kbd>. Switcher replaces it with `Hello` and switches your keyboard to English so you can keep typing.
+
+**To undo a correction**, press <kbd>Pause</kbd> right after the change. Press the same key **before the space** to switch the last word to the other layout manually. If your keyboard has no <kbd>Pause</kbd> key, [choose a different shortcut](https://github.com/Leuvex/switcher/wiki/Hotkeys).
+
+### How local AI helps
+
+In the demo, `honel` could be a typo for `honey` or `hotel`. After “We stayed at a small…”, Switcher picks **hotel**. The model uses up to six preceding words and runs on your CPU. Your text stays on your computer.
+
+<details>
+<summary>More correction examples</summary>
 
 | You type | You get | What changed |
 | :--- | :--- | :--- |
@@ -33,15 +51,39 @@ Press <kbd>Space</kbd>. Switcher corrects the word and switches your keyboard to
 | `recieve` | `receive` | Spelling |
 | `hELLO` | `Hello` | Capitalization |
 | `hello ,world` | `hello, world` | Spacing |
-| `they are working on different prodects` | `they are working on different projects` | Word choice |
 
-**Want the original back?** Press <kbd>Pause</kbd> right after a correction. To switch the layout of the last word manually, press the same key **before the space**. If your keyboard has no <kbd>Pause</kbd> key, you can [choose a different shortcut](https://github.com/Leuvex/switcher/wiki/Hotkeys).
+</details>
 
-## How local AI helps
+## Performance and memory use
 
-Did you mean **projects** or **products** when you typed `prodects`? In “they are working on different…” Switcher picks **projects**. The model uses up to six preceding words to choose between similar corrections.
+In our typing test with AI enabled, Switcher averaged **less than 1% CPU** and used about **105 MiB of RAM**. The median delay from releasing the space bar to seeing the correction was **16.4 ms** across 48 corrections.
 
-Everything runs on your PC. In a test of Switcher 0.3.1 on Windows x64, the Rust engine took **under 2 ms** per word in 95% of 210,119 checks. This excludes the time your editor takes to apply the change.
+We tested [Switcher 0.3.1 x64](https://github.com/Leuvex/switcher/releases/tag/v0.3.1) on Windows 10. Results can vary by computer and editor.
+
+| Activity | Average CPU | RAM¹ |
+| :--- | ---: | ---: |
+| Idle before typing, 60 s | 0.06% | 101 MiB |
+| Typing, 57 s | 0.89% | 105 MiB |
+| Idle after typing, 65 s | 0.01% | 105 MiB |
+
+¹ We summed memory use across all Switcher processes, counting shared pages proportionally. The table shows the median of those estimates. Task Manager may report a different figure.
+
+<details>
+<summary><strong>What AI adds and how we measured it</strong></summary>
+
+In a separate test, the Rust engine ran the same 210,119 checks in each mode. Enabling AI added **0.13 ms** per word on average and increased peak memory use by **25.2 MiB**.
+
+| Engine | AI off | AI on |
+| :--- | ---: | ---: |
+| Mean time per check | 0.37 ms | 0.50 ms |
+| 95th percentile | 1.07 ms | 1.41 ms |
+| Peak working set | 93.8 MiB | 119.0 MiB |
+
+These timings cover the engine’s decision only. The peak figures belong to the separate benchmark process and should not be added to the app’s memory use.
+
+The typing test repeated six examples 12 times each in a standard Windows text field using simulated keystrokes. Switcher corrected 48 typos and left 24 correctly typed words unchanged. The engine benchmark ran at the same time. The typing figures include only the installed app and its helper processes.
+
+</details>
 
 ## Which download should I choose?
 
